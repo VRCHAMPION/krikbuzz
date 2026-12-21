@@ -20,6 +20,7 @@ dev = [
   "httpx>=0.29,<0.30",
   "ruff>=0.15",
   "mypy>=1.19",
+  "hypothesis>=6.177.1",
 ]
 
 [tool.uv]
@@ -36,7 +37,11 @@ select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "S", "RUF"]
 ignore = ["S101"]  # assert is the pytest idiom
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106"]  # throwaway passwords in test settings
+"tests/**" = ["S105", "S106", "S311"]  # throwaway passwords; seeded test randomness
+# Simulation randomness is not security-sensitive; the roster is a data table.
+"src/krikbuzz/domain/cricket/generation.py" = ["S311"]
+"src/krikbuzz/domain/cricket/probabilities.py" = ["S311"]
+"src/krikbuzz/domain/cricket/teams.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.14"
