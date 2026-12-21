@@ -1,0 +1,114 @@
+# Local development stack: docker compose up --build
+# PostgreSQL (and Redis, if enabled) are published on 127.0.0.1 only.
+name: krikbuzz
+
+x-db-env: &db-env
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-krikbuzz}:${POSTGRES_PASSWORD:-krikbuzz_dev}@postgres:5432/${POSTGRES_DB:-krikbuzz}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-krikbuzz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-krikbuzz_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-krikbuzz}
+    volumes:
+      # PostgreSQL 18+ images keep versioned data directories below /var/lib/postgresql.
+      - pgdata:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    profiles: ["redis"]
+    image: redis:8-alpine
+    # Cache-only use (Pub/Sub): no persistence, and no published port (reachable from the backend only).
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *db-env
+    volumes:
+      - ./backend/migrations:/app/migrations:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build: ./backend
+    command:
+      [
+        "uvicorn",
+        "--factory",
+        "krikbuzz.main:create_app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--reload",
+        "--reload-dir",
+        "/app/src",
+        "--timeout-graceful-shutdown",
+        "10",
+      ]
+    environment:
+      <<: *db-env
+      APP_ENV: development
+      # Bind mounts on Windows do not deliver file events reliably, so poll for source changes.
+      WATCHFILES_FORCE_POLLING: "true"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      # Set EVENT_BUS=redis together with `--profile redis` for distributed mode.
+      EVENT_BUS: ${EVENT_BUS:-local}
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./backend/src:/app/src:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/ready', timeout=3)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  frontend:
+    build: ./frontend
+    environment:
+      # The browser talks only to the Vite server; it proxies /api and /ws to the backend.
+      VITE_DEV_PROXY_TARGET: http://backend:8000
+      # Windows bind mounts do not emit file-change events reliably.
+      VITE_USE_POLLING: "true"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
