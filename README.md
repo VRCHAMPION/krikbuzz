@@ -2,7 +2,7 @@
 
 A mobile-first live cricket match centre: a simulated T20 match that never stops, real-time ball-by-ball updates, predictions, fan chat and grounded AI features. Built for the India AI Open (Full Stack Developer track).
 
-> **Status: engineering foundation only.** The repository currently contains the development environment, a FastAPI backend with health and readiness endpoints, a React shell with a backend status screen, Docker Compose, tests and CI. The simulator, live feed, authentication, predictions, chat and AI features are **not implemented yet**. See [Implementation status](#implementation-status).
+> **Status: foundation and cricket engine.** The repository contains the development environment, a FastAPI backend with health and readiness endpoints, a React shell with a backend status screen, Docker Compose, tests and CI, and a pure, tested cricket domain engine with a seeded T20 simulator. The live simulator service, WebSocket feed, authentication, predictions, chat and AI features are **not implemented yet**. See [Implementation status](#implementation-status).
 
 ## Technology
 
@@ -96,6 +96,18 @@ npm run build
 
 Database tests are skipped locally when PostgreSQL is unreachable. Set `$env:REQUIRE_DB = "1"` to make that a failure (CI does this). Tests refuse to touch any database whose name does not end in `_test`.
 
+## Cricket engine
+
+The engine is pure Python with no database, network or clock. Verify the simulator offline (about two minutes for 1,000 matches):
+
+```powershell
+cd backend
+$env:PYTHONPATH = "src"
+uv run python -m krikbuzz.domain.cricket.verify --matches 1000 --seed 2026
+```
+
+It plays complete seeded matches, checks every consistency rule after each delivery and prints measured statistics. Supported rules and simplifications are documented at the top of `deliveries.py` and `probabilities.py`.
+
 ## Database migrations
 
 ```powershell
@@ -126,6 +138,7 @@ compose.yaml    Local development stack
 | Frontend shell with live backend status                  | Implemented     |
 | Docker Compose development environment                   | Implemented     |
 | CI workflow (lint, types, tests, build)                  | Written; not yet run on GitHub |
-| Cricket simulator, live feed, WebSocket hub              | Not started     |
+| Cricket rules engine, scorecards, seeded T20 simulation (`backend/src/krikbuzz/domain/cricket`, no I/O) | Implemented and tested |
+| Persisting deliveries, live simulator loop, WebSocket hub | Not started     |
 | Authentication, predictions, chat, AI features           | Not started     |
 | Product UI, PWA, deployment                              | Not started     |
