@@ -1,0 +1,57 @@
+[project]
+name = "krikbuzz-backend"
+version = "0.1.0"
+description = "Krikbuzz Live backend: FastAPI application and WebSocket hub"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "fastapi>=0.168,<0.169",
+  "uvicorn[standard]>=0.58,<0.59",
+  "pydantic-settings>=2.10,<3",
+  "sqlalchemy[asyncio]>=2.1,<2.2",
+  "asyncpg>=0.32,<0.33",
+  "alembic>=1.20,<1.21",
+  "redis>=8,<9",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=9,<10",
+  "pytest-asyncio>=1.5,<2",
+  "httpx>=0.29,<0.30",
+  "ruff>=0.15",
+  "mypy>=1.19",
+]
+
+[tool.uv]
+# The application runs from src/ (see pytest.pythonpath and uvicorn --app-dir); it is not packaged.
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "S", "RUF"]
+ignore = ["S101"]  # assert is the pytest idiom
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]  # throwaway passwords in test settings
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+mypy_path = "src"
+packages = ["krikbuzz"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["alembic.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["db: requires a reachable PostgreSQL server (skipped locally if absent, required in CI)"]
