@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { FanChatPanel, type FanChatBridge } from '@/features/chat/FanChatPanel';
 import { LiveMatchView } from '@/features/live/LiveMatchPanel';
+import type { ChatEvent } from '@/lib/api/chat';
 import { useLiveMatch } from '@/lib/live/useLiveMatch';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { PredictionHistoryPanel } from './PredictionHistoryPanel';
 import { PredictionPanel } from './PredictionPanel';
 import { useClearPrivatePredictionCache, useSettlementFeedback } from './usePredictions';
 
-/** Connects one shared live WebSocket stream to the scoreboard, predictions and rankings. */
+/** Connects one shared live WebSocket stream to the scoreboard, predictions, rankings and chat. */
 export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   useClearPrivatePredictionCache(matchId);
   const cycleRef = useRef<number | null>(null);
+  const chatBridgeRef = useRef<FanChatBridge | null>(null);
   const feedback = useSettlementFeedback(matchId, cycleRef);
 
   const onOverSettled = useCallback(
@@ -19,10 +22,20 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
     [feedback],
   );
 
+  const onChat = useCallback((event: ChatEvent) => {
+    chatBridgeRef.current?.onMessage(event.message);
+  }, []);
+
+  const onReconnected = useCallback(() => {
+    feedback.handleReconnected();
+    chatBridgeRef.current?.onReconnect();
+  }, [feedback]);
+
   const { view, connection, error, refreshSnapshot } = useLiveMatch(matchId, {
     onOverSettled,
     onLeaderboardUpdated: feedback.handleLeaderboardUpdated,
-    onReconnected: feedback.handleReconnected,
+    onChat,
+    onReconnected,
   });
 
   useEffect(() => {
@@ -42,6 +55,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
         notice={feedback.notice}
         onDismissNotice={feedback.dismissNotice}
       />
+      <FanChatPanel matchId={matchId} connection={connection} bridgeRef={chatBridgeRef} />
       <LeaderboardPanel matchId={matchId} />
       <PredictionHistoryPanel matchId={matchId} />
     </>

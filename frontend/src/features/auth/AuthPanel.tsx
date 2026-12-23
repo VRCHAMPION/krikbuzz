@@ -60,6 +60,7 @@ export function AuthPanel() {
   if (status === 'authenticated' && user) {
     return (
       <section
+        id="auth-panel"
         aria-labelledby="account-title"
         className="mt-8 rounded-lg border border-line bg-surface p-4"
       >
@@ -83,6 +84,7 @@ export function AuthPanel() {
   const field = 'mt-1 min-h-11 w-full rounded-md border border-line bg-bg px-3';
   return (
     <section
+      id="auth-panel"
       aria-labelledby="account-title"
       className="mt-8 rounded-lg border border-line bg-surface p-4"
     >
