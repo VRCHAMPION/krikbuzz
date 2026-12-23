@@ -1,4 +1,5 @@
 import { useLiveMatch, type Connection } from '@/lib/live/useLiveMatch';
+import type { LiveView } from '@/lib/live/liveState';
 
 const LABEL: Record<Connection, { text: string; className: string }> = {
   connecting: { text: 'Connecting…', className: 'text-muted' },
@@ -8,9 +9,14 @@ const LABEL: Record<Connection, { text: string; className: string }> = {
   offline: { text: 'Offline', className: 'text-bad' },
 };
 
-/** Integration proof for the live stream: real snapshot and WebSocket data, no final design. */
-export function LiveMatchPanel() {
-  const { view, connection, error } = useLiveMatch('demo');
+export interface LiveMatchViewProps {
+  view: LiveView | null;
+  connection: Connection;
+  error: string | null;
+}
+
+/** Presentational live scoreboard fed by a shared `useLiveMatch` connection. */
+export function LiveMatchView({ view, connection, error }: LiveMatchViewProps) {
   const label = LABEL[connection];
 
   return (
@@ -100,4 +106,10 @@ export function LiveMatchPanel() {
       )}
     </section>
   );
+}
+
+/** Standalone wrapper kept for isolated live-scoreboard tests. */
+export function LiveMatchPanel() {
+  const { view, connection, error } = useLiveMatch('demo');
+  return <LiveMatchView view={view} connection={connection} error={error} />;
 }

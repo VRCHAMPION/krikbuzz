@@ -20,10 +20,38 @@ interface Frame {
   [key: string]: unknown;
 }
 
+export interface OverSettledEvent {
+  type: 'over_settled';
+  matchId: string;
+  cycle: number;
+  innings: number;
+  over: number;
+  runs: number;
+  bucket: string;
+  truncated: boolean;
+  ballSeq?: number;
+}
+
+export interface LeaderboardUpdatedEvent {
+  type: 'leaderboard_updated';
+  matchId: string;
+  scope: string;
+  cycle: number;
+  asOf: string;
+  ballSeq?: number;
+}
+
+export interface LiveEventListeners {
+  onOverSettled?: (event: OverSettledEvent) => void;
+  onLeaderboardUpdated?: (event: LeaderboardUpdatedEvent) => void;
+  onReconnected?: () => void;
+}
+
 export interface LiveMatch {
   view: LiveView | null;
   connection: Connection;
   error: string | null;
+  refreshSnapshot: () => void;
 }
 
 /**
@@ -32,11 +60,17 @@ export interface LiveMatch {
  * Reconnection always asks for `since = lastApplied`, so the server replays exactly what was
  * missed. At most one socket exists at a time: the effect owns it and closes it on cleanup.
  */
-export function useLiveMatch(matchId = 'demo'): LiveMatch {
+export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): LiveMatch {
   const [view, setView] = useState<LiveView | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
   const [error, setError] = useState<string | null>(null);
   const viewRef = useRef<LiveView | null>(null);
+  const listenersRef = useRef<LiveEventListeners | undefined>(listeners);
+  const refreshRef = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    listenersRef.current = listeners;
+  }, [listeners]);
 
   useEffect(() => {
     let disposed = false;
@@ -48,6 +82,9 @@ export function useLiveMatch(matchId = 'demo'): LiveMatch {
     let behind = 0;
     const abort = new AbortController();
 
+    refreshRef.current = () => {
+      void loadSnapshot();
+    };
     const publish = (next: LiveView) => {
       viewRef.current = next;
       setView(next);
@@ -115,6 +152,13 @@ export function useLiveMatch(matchId = 'demo'): LiveMatch {
         }
         case 'replay_complete':
           setConnection('live');
+          listenersRef.current?.onReconnected?.();
+          return;
+        case 'over_settled':
+          listenersRef.current?.onOverSettled?.(frame as unknown as OverSettledEvent);
+          return;
+        case 'leaderboard_updated':
+          listenersRef.current?.onLeaderboardUpdated?.(frame as unknown as LeaderboardUpdatedEvent);
           return;
         case 'heartbeat': {
           const current = viewRef.current;
@@ -191,6 +235,7 @@ export function useLiveMatch(matchId = 'demo'): LiveMatch {
 
     return () => {
       disposed = true;
+      refreshRef.current = () => undefined;
       clearTimeout(retryTimer);
       clearInterval(staleTimer);
       window.removeEventListener('online', onOnline);
@@ -199,5 +244,6 @@ export function useLiveMatch(matchId = 'demo'): LiveMatch {
     };
   }, [matchId]);
 
-  return { view, connection, error };
+  const refreshSnapshot = () => refreshRef.current();
+  return { view, connection, error, refreshSnapshot };
 }

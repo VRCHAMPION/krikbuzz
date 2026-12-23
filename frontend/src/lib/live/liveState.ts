@@ -23,6 +23,11 @@ export interface BatterFigures extends Person {
   balls: number;
 }
 
+export interface PredictionWindow {
+  innings: number;
+  nextOpenOver: number | null;
+}
+
 export interface Ball {
   seq: number;
   cycle: number;
@@ -42,6 +47,7 @@ export interface Ball {
   target: number | null;
   inningsEnd: string | null;
   result: { text: string | null } | null;
+  predictionWindow?: PredictionWindow;
   timestamp: string;
 }
 
@@ -83,6 +89,7 @@ export interface Snapshot {
     bowler: (Person & { overs: string; runs: number; wickets: number }) | null;
   };
   recent: RecentItem[];
+  predictionWindow?: PredictionWindow;
   result: { text: string | null } | null;
 }
 
@@ -109,6 +116,7 @@ export interface LiveView {
   recent: RecentBall[];
   lastApplied: number;
   result: string | null;
+  predictionWindow: PredictionWindow | null;
   /** The cycle changed under us: team names may be wrong until a fresh snapshot arrives. */
   needsSnapshot: boolean;
 }
@@ -164,6 +172,7 @@ export function viewFromSnapshot(s: Snapshot): LiveView {
     })),
     lastApplied: s.latestSeq,
     result: s.result?.text ?? null,
+    predictionWindow: s.predictionWindow ?? null,
     needsSnapshot: false,
   };
 }
@@ -251,6 +260,7 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
     recent: [...(cycleChanged ? [] : view.recent), item].slice(-RECENT_LIMIT),
     lastApplied: ball.seq,
     result: ball.result?.text ?? null,
+    predictionWindow: ball.predictionWindow ?? view.predictionWindow,
     needsSnapshot: view.needsSnapshot || cycleChanged,
   };
   return { view: next, outcome: 'applied' };

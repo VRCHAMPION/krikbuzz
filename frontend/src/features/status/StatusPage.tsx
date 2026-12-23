@@ -1,5 +1,5 @@
 import { AuthPanel } from '@/features/auth/AuthPanel';
-import { LiveMatchPanel } from '@/features/live/LiveMatchPanel';
+import { MatchCentre } from '@/features/predictions/MatchCentre';
 import { useBackendStatus, type BackendState } from './useBackendStatus';
 
 const LABELS: Record<BackendState, { text: string; className: string }> = {
@@ -64,7 +64,7 @@ export function StatusPage() {
         )}
       </div>
 
-      <LiveMatchPanel />
+      <MatchCentre matchId="demo" />
       <AuthPanel />
     </section>
   );

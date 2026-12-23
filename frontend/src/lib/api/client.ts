@@ -9,12 +9,14 @@ interface ErrorBody {
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly data: unknown;
 
-  constructor(status: number, code: string, detail: string) {
+  constructor(status: number, code: string, detail: string, data?: unknown) {
     super(detail);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 
   /** True when no HTTP response was received at all (offline, refused, timed out). */
@@ -82,6 +84,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       response.status,
       code,
       errorBody.detail ?? `Request failed (${response.status})`,
+      errorBody,
     );
   }
   return (await response.json()) as T;
