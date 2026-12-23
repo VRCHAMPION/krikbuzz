@@ -85,6 +85,9 @@ beforeEach(() => {
     if (url.includes('/predictions/me')) {
       return new Response(JSON.stringify({ predictions: [], stats: EMPTY_STATS }), { status: 200 });
     }
+    if (url.includes('/api/matches/demo/commentary')) {
+      return new Response(JSON.stringify({ items: [] }), { status: 200 });
+    }
     if (url.includes('/api/matches/demo/chat')) {
       return new Response(JSON.stringify({ messages: [], hasMore: false, nextCursor: null }), {
         status: 200,

@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChatEvent } from '@/lib/api/chat';
 import { apiGet } from '@/lib/api/client';
 import { socketUrl } from '@/lib/config';
-import { applyBall, mergeSnapshot, type Ball, type LiveView, type Snapshot } from './liveState';
+import {
+  applyBall,
+  applyCommentaryUpdate,
+  mergeSnapshot,
+  type Ball,
+  type CommentaryUpdate,
+  type LiveView,
+  type Snapshot,
+} from './liveState';
 
 export type Connection = 'connecting' | 'live' | 'reconnecting' | 'stale' | 'offline';
 
@@ -129,6 +137,29 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
       scheduleRetry(connect);
     }
 
+    async function recoverPendingCommentary(): Promise<void> {
+      const current = viewRef.current;
+      if (!current || disposed) return;
+      const pending = current.recent
+        .filter((r) => r.commentaryStatus !== 'ready' && r.commentaryStatus !== 'unavailable')
+        .map((r) => r.seq);
+      if (pending.length === 0) return;
+      try {
+        const res = await apiGet<{ items: CommentaryUpdate[] }>(
+          `/api/matches/${matchId}/commentary?seqs=${pending.join(',')}`,
+          abort.signal,
+        );
+        if (disposed || !viewRef.current) return;
+        let next = viewRef.current;
+        for (const item of res.items) {
+          next = applyCommentaryUpdate(next, item);
+        }
+        if (next !== viewRef.current) publish(next);
+      } catch {
+        /* commentary recovery is best effort and never blocks live scoring */
+      }
+    }
+
     function handle(frame: Frame) {
       lastFrameAt = Date.now();
       switch (frame.type) {
@@ -152,8 +183,16 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
           }
           return;
         }
+        case 'commentary': {
+          const current = viewRef.current;
+          if (!current) return;
+          const next = applyCommentaryUpdate(current, frame as unknown as CommentaryUpdate);
+          if (next !== current) publish(next);
+          return;
+        }
         case 'replay_complete':
           setConnection('live');
+          void recoverPendingCommentary();
           listenersRef.current?.onReconnected?.();
           return;
         case 'over_settled':

@@ -130,7 +130,9 @@ describe('LiveMatchPanel', () => {
     );
     expect(screen.getByLabelText('Score')).toHaveTextContent('MON 50/2');
     expect(screen.getByText('Cape Strikers won by 5 wickets')).toBeInTheDocument();
-    expect(screen.getByText('W')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Recent deliveries' })).getByText('W'),
+    ).toBeInTheDocument();
   });
 
   it('reconnects from the last applied sequence with bounded backoff', async () => {

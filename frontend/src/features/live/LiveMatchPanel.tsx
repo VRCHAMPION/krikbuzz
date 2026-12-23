@@ -102,6 +102,53 @@ export function LiveMatchView({ view, connection, error }: LiveMatchViewProps) {
           <p className="text-xs text-muted">
             Latest delivery #<span data-testid="latest-seq">{view.lastApplied}</span>
           </p>
+          {view.recent.length > 0 && (
+            <div className="border-t border-line/70 pt-3">
+              <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
+                Ball-by-ball commentary
+              </h3>
+              <ul aria-label="Delivery commentary" className="mt-2 divide-y divide-line/50 text-sm">
+                {view.recent
+                  .slice(-6)
+                  .reverse()
+                  .map((ball) => (
+                    <li
+                      key={ball.seq}
+                      data-commentary-seq={ball.seq}
+                      className="flex min-h-10 items-start gap-2.5 py-2"
+                    >
+                      <span className="w-8 shrink-0 pt-0.5 text-xs font-semibold text-muted tabular-nums">
+                        {ball.label}
+                      </span>
+                      <span
+                        className={`grid h-6 min-w-7 shrink-0 place-items-center rounded border px-1 text-[11px] font-semibold ${
+                          ball.wicket
+                            ? 'border-bad text-bad'
+                            : ball.boundary
+                              ? 'border-accent text-accent'
+                              : 'border-line text-ink'
+                        }`}
+                      >
+                        {ball.text}
+                      </span>
+                      <p className="min-w-0 flex-1 break-words leading-snug">
+                        {ball.commentaryStatus === 'ready' && ball.commentary ? (
+                          <span className="text-ink">{ball.commentary}</span>
+                        ) : ball.commentaryStatus === 'delayed' ? (
+                          <span className="text-xs text-warn">Commentary temporarily delayed.</span>
+                        ) : ball.commentaryStatus === 'unavailable' ? (
+                          <span className="text-xs text-muted">
+                            AI commentary unavailable for this delivery.
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted">Commentary pending…</span>
+                        )}
+                      </p>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </section>

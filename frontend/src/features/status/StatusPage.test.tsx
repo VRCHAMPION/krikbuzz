@@ -14,6 +14,12 @@ type Reply = { status?: number; body: unknown } | 'network-error';
 function mockBackend(replies: Record<string, Reply>) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     // The live/leaderboard panels fetch on mount; these tests are about the status screen only.
+    if (String(input).startsWith('/api/matches/demo/commentary')) {
+      return new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     if (String(input).startsWith('/api/matches/demo/chat')) {
       return new Response(JSON.stringify({ messages: [], hasMore: false, nextCursor: null }), {
         status: 200,

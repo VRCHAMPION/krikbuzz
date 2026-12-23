@@ -28,6 +28,15 @@ export interface PredictionWindow {
   nextOpenOver: number | null;
 }
 
+export type CommentaryStatus = 'pending' | 'in_progress' | 'delayed' | 'ready' | 'unavailable';
+
+export interface CommentaryUpdate {
+  cycle: number;
+  ballSeq: number;
+  status: CommentaryStatus;
+  commentary?: string | null;
+}
+
 export interface Ball {
   seq: number;
   cycle: number;
@@ -48,6 +57,8 @@ export interface Ball {
   inningsEnd: string | null;
   result: { text: string | null } | null;
   predictionWindow?: PredictionWindow;
+  commentary?: string | null;
+  commentaryStatus?: CommentaryStatus;
   timestamp: string;
 }
 
@@ -57,6 +68,8 @@ export interface RecentBall {
   text: string;
   wicket: boolean;
   boundary: boolean;
+  commentary: string | null;
+  commentaryStatus: CommentaryStatus;
 }
 
 export interface RecentItem {
@@ -67,6 +80,8 @@ export interface RecentItem {
   runsOffBat: number;
   boundary: number | null;
   wicket: boolean;
+  commentary?: string | null;
+  commentaryStatus?: CommentaryStatus;
 }
 
 export interface Snapshot {
@@ -114,6 +129,8 @@ export interface LiveView {
   nonStriker: BatterFigures | null;
   bowler: BowlerView | null;
   recent: RecentBall[];
+  /** Bounded buffer for commentary updates arriving before their corresponding `ball` frame. */
+  pendingCommentary?: Record<number, CommentaryUpdate>;
   lastApplied: number;
   result: string | null;
   predictionWindow: PredictionWindow | null;
@@ -122,6 +139,44 @@ export interface LiveView {
 }
 
 export const RECENT_LIMIT = 12;
+export const MAX_COMMENTARY_BUFFER = 64;
+
+const COMMENTARY_RANK: Record<CommentaryStatus, number> = {
+  pending: 0,
+  in_progress: 1,
+  delayed: 2,
+  unavailable: 3,
+  ready: 4,
+};
+
+function mergeCommentaryFields(
+  prevStatus: CommentaryStatus,
+  prevText: string | null,
+  nextStatus: CommentaryStatus,
+  nextText: string | null | undefined,
+): { status: CommentaryStatus; text: string | null } {
+  // Never let a stale pending/delayed/unavailable payload overwrite a completed ready line.
+  if (COMMENTARY_RANK[nextStatus] < COMMENTARY_RANK[prevStatus]) {
+    return { status: prevStatus, text: prevText };
+  }
+  if (nextStatus === 'ready') {
+    return { status: 'ready', text: nextText ?? prevText };
+  }
+  return { status: nextStatus, text: prevText };
+}
+
+function pruneBuffer(
+  buffer: Record<number, CommentaryUpdate>,
+  minSeqExclusive: number,
+): Record<number, CommentaryUpdate> | undefined {
+  const entries = Object.entries(buffer)
+    .map(([k, v]) => [Number(k), v] as const)
+    .filter(([k]) => k > minSeqExclusive)
+    .sort((a, b) => a[0] - b[0]);
+  const kept = entries.slice(-MAX_COMMENTARY_BUFFER);
+  if (kept.length === 0) return undefined;
+  return Object.fromEntries(kept);
+}
 
 export function deliveryText(item: {
   extraType: string;
@@ -169,6 +224,8 @@ export function viewFromSnapshot(s: Snapshot): LiveView {
       text: deliveryText(r),
       wicket: r.wicket,
       boundary: r.boundary !== null,
+      commentary: r.commentary ?? null,
+      commentaryStatus: r.commentaryStatus ?? 'pending',
     })),
     lastApplied: s.latestSeq,
     result: s.result?.text ?? null,
@@ -217,7 +274,74 @@ export function mergeSnapshot(
     }
     return { view: current, outcome: 'duplicate' };
   }
-  return { view: viewFromSnapshot(snapshot), outcome: 'accepted' };
+  const incoming = viewFromSnapshot(snapshot);
+  if (snapshot.cycle.no === current.cycle) {
+    // Preserve any already-ready commentary received live that a slightly older snapshot lacks.
+    const prevBySeq = new Map(current.recent.map((r) => [r.seq, r]));
+    incoming.recent = incoming.recent.map((item) => {
+      const prev = prevBySeq.get(item.seq);
+      if (!prev) return item;
+      const merged = mergeCommentaryFields(
+        prev.commentaryStatus,
+        prev.commentary,
+        item.commentaryStatus,
+        item.commentary,
+      );
+      return { ...item, commentaryStatus: merged.status, commentary: merged.text };
+    });
+  }
+  return { view: incoming, outcome: 'accepted' };
+}
+
+export function applyCommentaryUpdate(view: LiveView, update: CommentaryUpdate): LiveView {
+  if (update.cycle !== view.cycle) return view;
+  const idx = view.recent.findIndex((r) => r.seq === update.ballSeq);
+  if (idx !== -1) {
+    const existing = view.recent[idx]!;
+    const merged = mergeCommentaryFields(
+      existing.commentaryStatus,
+      existing.commentary,
+      update.status,
+      update.commentary,
+    );
+    if (merged.status === existing.commentaryStatus && merged.text === existing.commentary) {
+      return view;
+    }
+    const nextRecent = view.recent.slice();
+    nextRecent[idx] = {
+      ...existing,
+      commentaryStatus: merged.status,
+      commentary: merged.text,
+    };
+    return { ...view, recent: nextRecent };
+  }
+  // If the ball hasn't arrived yet, buffer briefly (bounded) so commentary attaches immediately.
+  if (update.ballSeq > view.lastApplied) {
+    const prevBuf = view.pendingCommentary ?? {};
+    const existing = prevBuf[update.ballSeq];
+    if (existing) {
+      const merged = mergeCommentaryFields(
+        existing.status,
+        existing.commentary ?? null,
+        update.status,
+        update.commentary,
+      );
+      if (merged.status === existing.status && merged.text === (existing.commentary ?? null)) {
+        return view;
+      }
+      const nextBuf = pruneBuffer(
+        {
+          ...prevBuf,
+          [update.ballSeq]: { ...update, status: merged.status, commentary: merged.text },
+        },
+        view.lastApplied,
+      );
+      return { ...view, pendingCommentary: nextBuf };
+    }
+    const nextBuf = pruneBuffer({ ...prevBuf, [update.ballSeq]: update }, view.lastApplied);
+    return { ...view, pendingCommentary: nextBuf };
+  }
+  return view;
 }
 
 export type ApplyOutcome = 'applied' | 'duplicate' | 'gap';
@@ -225,6 +349,13 @@ export type ApplyOutcome = 'applied' | 'duplicate' | 'gap';
 export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome: ApplyOutcome } {
   if (ball.seq <= view.lastApplied) return { view, outcome: 'duplicate' };
   if (ball.seq > view.lastApplied + 1) return { view, outcome: 'gap' };
+  const buffered = view.pendingCommentary?.[ball.seq];
+  const baseStatus: CommentaryStatus = ball.commentaryStatus ?? 'pending';
+  const baseText: string | null = ball.commentary ?? null;
+  const merged =
+    buffered && buffered.cycle === ball.cycle
+      ? mergeCommentaryFields(baseStatus, baseText, buffered.status, buffered.commentary)
+      : { status: baseStatus, text: baseText };
   const item: RecentBall = {
     seq: ball.seq,
     label: ball.label,
@@ -237,8 +368,13 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
     }),
     wicket: ball.wicket !== null,
     boundary: ball.boundary !== null,
+    commentary: merged.text,
+    commentaryStatus: merged.status,
   };
   const cycleChanged = ball.cycle !== view.cycle;
+  const nextBuffer = view.pendingCommentary
+    ? pruneBuffer(view.pendingCommentary, ball.seq)
+    : undefined;
   const next: LiveView = {
     ...view,
     cycle: ball.cycle,
@@ -258,6 +394,7 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
       wickets: ball.bowlerFigures.wickets,
     },
     recent: [...(cycleChanged ? [] : view.recent), item].slice(-RECENT_LIMIT),
+    pendingCommentary: cycleChanged ? undefined : nextBuffer,
     lastApplied: ball.seq,
     result: ball.result?.text ?? null,
     predictionWindow: ball.predictionWindow ?? view.predictionWindow,
