@@ -76,7 +76,23 @@ class Settings(BaseSettings):
     ai_base_url: str = "https://api.openai.com/v1"
     ai_timeout_s: float = Field(default=4.0, gt=0.1, le=30.0)
     ai_max_concurrency: int = Field(default=8, ge=1, le=64)
+    # Per-feature overrides (blank string inherits shared setting above).
+    ai_moderation_provider: Literal["", "disabled", "openai_compatible"] = ""
+    ai_moderation_model: str = ""
+    ai_moderation_api_key: SecretStr | None = None
+    ai_moderation_base_url: str = ""
     ai_moderation_max_tokens: int = Field(default=64, ge=16, le=512)
+    ai_moderation_max_concurrency: int = Field(default=4, ge=1, le=32)
+    ai_commentary_model: str = ""
+    ai_commentary_max_tokens: int = Field(default=120, ge=32, le=512)
+    ai_commentary_max_concurrency: int = Field(default=2, ge=1, le=16)
+    ai_commentary_batch_size: int = Field(default=4, ge=1, le=12)
+    ai_ask_model: str = ""
+    ai_ask_max_tokens: int = Field(default=256, ge=32, le=1024)
+    ai_ask_max_concurrency: int = Field(default=4, ge=1, le=32)
+    ai_summary_model: str = ""
+    ai_summary_max_tokens: int = Field(default=256, ge=64, le=1024)
+    ai_summary_max_concurrency: int = Field(default=1, ge=1, le=8)
     # --- live match ---------------------------------------------------------------------------
     live_enabled: bool = True  # initialise the demo stream and serve live data
     simulator_enabled: bool = True  # this instance may compete for the automatic simulator lease
@@ -124,7 +140,7 @@ class Settings(BaseSettings):
                 raise ValueError("TRUSTED_PROXIES must list IP addresses or CIDR ranges") from exc
         return value
 
-    @field_validator("jwt_secret", "ai_api_key", mode="before")
+    @field_validator("jwt_secret", "ai_api_key", "ai_moderation_api_key", mode="before")
     @classmethod
     def _blank_secret_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
@@ -170,6 +186,10 @@ class Settings(BaseSettings):
             ("https://", "http://")
         ):
             raise ValueError("AI_BASE_URL must start with https:// or http://")
+        if self.ai_moderation_base_url and not self.ai_moderation_base_url.startswith(
+            ("https://", "http://")
+        ):
+            raise ValueError("AI_MODERATION_BASE_URL must start with https:// or http://")
         return self
 
     @property

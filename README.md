@@ -190,6 +190,35 @@ cd backend
 
 Latency is the client's receipt time minus the `timestamp` the server wrote just before committing the delivery, on the same machine's clock. It shows the local software path only; it says nothing about a real network or about 100,000 fans.
 
+## AI configuration and verification
+
+By default `AI_PROVIDER=disabled`, so chat moderation **fails closed** with HTTP `503 MODERATION_UNAVAILABLE`. Configure any OpenAI-compatible provider (Groq, Google Gemini OpenAI-compatible endpoint, OpenRouter, Cloudflare Workers AI, or local vLLM/LiteLLM) in your private `.env` — never commit API keys or put them in frontend variables:
+
+```powershell
+# Shared settings (forwarded into Docker by compose.yaml)
+AI_PROVIDER=openai_compatible
+AI_BASE_URL=https://api.groq.com/openai/v1
+AI_MODEL=<model-id>
+AI_API_KEY=<set-in-private-env>
+
+# Optional per-feature overrides (e.g. privacy-preserving moderation vs commentary)
+# AI_MODERATION_PROVIDER=openai_compatible
+# AI_MODERATION_BASE_URL=
+# AI_MODERATION_MODEL=
+# AI_MODERATION_API_KEY=
+```
+
+After setting `AI_*` in your shell environment (never as CLI arguments), run the opt-in smoke test or labelled moderation evaluation:
+
+```powershell
+cd backend
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe -m krikbuzz.ai_eval smoke-test
+.\.venv\Scripts\python.exe -m krikbuzz.ai_eval moderation-eval --dataset tests\ai\moderation_dataset.json
+```
+
+These commands never run automatically in CI. Note: free-tier endpoints that train on submitted user data (such as Gemini's free tier) must not be used for public fan chat.
+
 ## Project layout
 
 ```text
