@@ -81,6 +81,29 @@ async def get_current_user(
     return AuthenticatedUser.from_row(row)
 
 
+async def get_optional_user(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    tokens: Annotated[TokenService, Depends(get_token_service)],
+) -> AuthenticatedUser | None:
+    """For public endpoints: return the authenticated user, or None when absent/invalid.
+
+    Per AUTH-004.5, an invalid or expired token on a public endpoint degrades to anonymous.
+    """
+    if credentials is None:
+        return None
+    try:
+        user_id = tokens.verify(credentials.credentials)
+    except TokenError:
+        return None
+    factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    async with factory() as session:
+        row = await users.get_by_id(session, user_id)
+    if row is None or not row.is_active:
+        return None
+    return AuthenticatedUser.from_row(row)
+
+
 async def require_fan_or_admin(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> AuthenticatedUser:

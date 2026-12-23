@@ -24,7 +24,11 @@ from krikbuzz.app.auth.tokens import TokenService
 from krikbuzz.app.live.bus import RedisBus
 from krikbuzz.app.live.runtime import LiveRuntime, new_instance_id
 from krikbuzz.app.observability.logging import configure_logging
-from krikbuzz.app.predictions.service import PredictionService, void_on_abandon
+from krikbuzz.app.predictions.service import (
+    PredictionService,
+    settle_on_delivery,
+    void_on_abandon,
+)
 from krikbuzz.app.ratelimit import RateLimiter
 from krikbuzz.app.readiness import ReadinessProbe
 from krikbuzz.config import Settings, get_settings
@@ -77,7 +81,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             bus=RedisBus(redis, instance_id) if redis is not None else None,
             instance_id=instance_id,
         )
+        runtime.service.delivery_hooks.append(settle_on_delivery)
         runtime.service.abandon_hooks.append(void_on_abandon)
+        runtime.maintenance_hooks.append(app.state.predictions.reconcile_pending)
         runtime.start()
     app.state.live = runtime
     log.info("startup", extra={"env": settings.app_env, "event_bus": settings.event_bus})

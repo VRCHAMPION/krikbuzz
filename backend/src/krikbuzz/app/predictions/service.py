@@ -1,21 +1,30 @@
-"""Transaction-safe prediction submission and cycle-abandon void hook."""
+"""Transaction-safe prediction submission, settlement, voiding, reconciliation and leaderboards."""
 
+import time
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from krikbuzz.app.live.payload import iso
-from krikbuzz.app.live.service import AbandonContext
+from krikbuzz.app.live.payload import control_frame, iso
+from krikbuzz.app.live.service import AbandonContext, DeliveryContext
 from krikbuzz.app.ratelimit import RateLimiter
-from krikbuzz.domain.predictions import is_over_open
+from krikbuzz.domain.predictions import (
+    classify_bucket,
+    compute_accuracy,
+    compute_streaks,
+    derive_outcome_counts,
+    is_over_open,
+)
 from krikbuzz.errors import AppError
 from krikbuzz.infra.db import live
 from krikbuzz.infra.db import predictions as predictions_db
-from krikbuzz.infra.db.predictions import PredictionRow
+from krikbuzz.infra.db.predictions import LeaderboardRow, PredictionRow
 
 PREDICTION_RATE_LIMIT = 30
 PREDICTION_RATE_WINDOW_S = 60
+LEADERBOARD_CACHE_TTL_S = 1.0
 
 
 class PredictionExistsError(AppError):
@@ -63,6 +72,79 @@ def serialize_prediction(row: PredictionRow, match_id: str) -> dict[str, Any]:
     return data
 
 
+def _serialize_leaderboard_row(row: LeaderboardRow) -> dict[str, Any]:
+    adjacent, incorrect = derive_outcome_counts(
+        points=row.points, settled=row.settled, exact=row.exact
+    )
+    return {
+        "rank": row.rank,
+        "userId": str(row.user_id),
+        "name": row.name,
+        "points": row.points,
+        "settled": row.settled,
+        "exact": row.exact,
+        "adjacent": adjacent,
+        "incorrect": incorrect,
+        "accuracy": compute_accuracy(row.exact, row.settled),
+    }
+
+
+async def settle_on_delivery(context: DeliveryContext) -> None:
+    """Delivery hook: settle completed/truncated overs and void unplayed overs atomically.
+
+    Runs inside `LiveService.tick()`'s transaction before commit — never commits on its own.
+    Control frames are written to `outbox_events` and appended to `context.outbox` so
+    `LiveRuntime.publish_tick()` broadcasts them only after the commit succeeds.
+    """
+    if context.over_completed:
+        assert context.over_runs is not None
+        actual_bucket = classify_bucket(context.over_runs)
+        truncated = context.over_complete is False
+        outcome = await predictions_db.settle_over(
+            context.tx,
+            cycle_id=context.cycle_id,
+            innings=context.innings,
+            over_no=context.over_no,
+            actual_runs=context.over_runs,
+            actual_bucket=actual_bucket,
+            truncated=truncated,
+        )
+        settled_frame = control_frame(
+            "over_settled",
+            matchId=live.PUBLIC_ID,
+            cycle=context.cycle_no,
+            innings=context.innings,
+            over=context.over_no,
+            runs=context.over_runs,
+            bucket=actual_bucket,
+            truncated=truncated,
+            ballSeq=context.seq,
+        )
+        oid = await live.insert_outbox(context.tx, "over_settled", settled_frame)
+        context.outbox.append((oid, settled_frame))
+
+        if outcome.settled_count > 0:
+            lb_frame = control_frame(
+                "leaderboard_updated",
+                matchId=live.PUBLIC_ID,
+                scope="all",
+                cycle=context.cycle_no,
+                asOf=iso(datetime.now(UTC)),
+                ballSeq=context.seq,
+            )
+            lb_oid = await live.insert_outbox(context.tx, "leaderboard_updated", lb_frame)
+            context.outbox.append((lb_oid, lb_frame))
+
+    if context.innings_ended:
+        # Void only unplayed future overs of the completed innings; preserve innings-2 picks.
+        await predictions_db.void_unplayed_after_innings_end(
+            context.tx,
+            cycle_id=context.cycle_id,
+            innings=context.innings,
+            after_over_no=context.over_no,
+        )
+
+
 async def void_on_abandon(context: AbandonContext) -> None:
     """Abandon hook: void every pending prediction of the abandoned cycle atomically."""
     await predictions_db.void_pending_for_cycle(
@@ -78,6 +160,9 @@ class PredictionService:
     ) -> None:
         self._sessions = sessions
         self._limiter = limiter
+        self._lb_cache: dict[
+            tuple[str, int, int, int], tuple[float, str, list[dict[str, Any]]]
+        ] = {}
 
     async def submit(
         self,
@@ -153,3 +238,209 @@ class PredictionService:
                 assert existing is not None
                 raise PredictionExistsError(serialize_prediction(existing, stream.public_id))
             return serialize_prediction(inserted, stream.public_id)
+
+    async def reconcile_pending(self, *, limit: int = 50) -> list[tuple[int, str]]:
+        """Idempotently settle/void overdue pending predictions from committed deliveries.
+
+        Returns outbox `(id, frame)` pairs only for overs that actually transitioned rows.
+        """
+        async with self._sessions() as session:
+            groups = await predictions_db.find_overdue_pending_groups(session, limit=limit)
+        if not groups:
+            return []
+
+        outbox: list[tuple[int, str]] = []
+        any_settled = False
+        async with self._sessions() as session, session.begin():
+            await live.set_local_timeouts(session)
+            for g in groups:
+                if g.kind == "void_abandoned":
+                    await predictions_db.void_pending_for_cycle(
+                        session, cycle_id=g.cycle_id, reason="cycle_abandoned"
+                    )
+                elif g.kind == "void_innings":
+                    await predictions_db.void_unplayed_after_innings_end(
+                        session,
+                        cycle_id=g.cycle_id,
+                        innings=g.innings,
+                        after_over_no=g.over_no - 1,
+                    )
+                elif g.kind == "settle" and g.actual_runs is not None:
+                    actual_bucket = classify_bucket(g.actual_runs)
+                    outcome = await predictions_db.settle_over(
+                        session,
+                        cycle_id=g.cycle_id,
+                        innings=g.innings,
+                        over_no=g.over_no,
+                        actual_runs=g.actual_runs,
+                        actual_bucket=actual_bucket,
+                        truncated=g.truncated,
+                    )
+                    if outcome.settled_count > 0:
+                        any_settled = True
+                        settled_frame = control_frame(
+                            "over_settled",
+                            matchId=live.PUBLIC_ID,
+                            cycle=g.cycle_no,
+                            innings=g.innings,
+                            over=g.over_no,
+                            runs=g.actual_runs,
+                            bucket=actual_bucket,
+                            truncated=g.truncated,
+                            ballSeq=g.ball_seq,
+                        )
+                        oid = await live.insert_outbox(session, "over_settled", settled_frame)
+                        outbox.append((oid, settled_frame))
+            if any_settled:
+                lb_frame = control_frame(
+                    "leaderboard_updated",
+                    matchId=live.PUBLIC_ID,
+                    scope="all",
+                    cycle=groups[-1].cycle_no,
+                    asOf=iso(datetime.now(UTC)),
+                    ballSeq=groups[-1].ball_seq,
+                )
+                lb_oid = await live.insert_outbox(session, "leaderboard_updated", lb_frame)
+                outbox.append((lb_oid, lb_frame))
+        if any_settled:
+            self._lb_cache.clear()
+        return outbox
+
+    async def leaderboard(
+        self,
+        *,
+        match_id: str,
+        scope: str,
+        limit: int,
+        viewer_id: uuid.UUID | None,
+    ) -> dict[str, Any]:
+        """Public leaderboard (`scope='all'` lifetime or `scope='cycle'` current cycle)."""
+        if match_id != live.PUBLIC_ID:
+            raise AppError("Match not found", code="MATCH_NOT_FOUND", status_code=404)
+        if scope not in ("all", "cycle"):
+            raise AppError(
+                "scope must be 'all' or 'cycle'", code="VALIDATION_ERROR", status_code=400
+            )
+
+        async with self._sessions() as session:
+            stream = await live.read_stream(session)
+            if stream is None or stream.cycle_id is None:
+                raise AppError(
+                    "The live match is starting; try again shortly",
+                    code="SERVICE_UNAVAILABLE",
+                    status_code=503,
+                    headers={"Retry-After": "2"},
+                )
+            cycle = await live.get_cycle(session, stream.cycle_id)
+            cache_key = (scope, stream.cycle_id, stream.last_seq, limit)
+            now_mono = time.monotonic()
+            cached = self._lb_cache.get(cache_key)
+            if cached is not None and now_mono - cached[0] < LEADERBOARD_CACHE_TTL_S:
+                as_of, entries_json = cached[1], cached[2]
+                me_row: LeaderboardRow | None = None
+                if viewer_id is not None:
+                    if scope == "all":
+                        _, me_row = await predictions_db.get_leaderboard_all(
+                            session, limit=0, viewer_id=viewer_id
+                        )
+                    else:
+                        _, me_row = await predictions_db.get_leaderboard_cycle(
+                            session, cycle_id=stream.cycle_id, limit=0, viewer_id=viewer_id
+                        )
+            else:
+                if scope == "all":
+                    rows, me_row = await predictions_db.get_leaderboard_all(
+                        session, limit=limit, viewer_id=viewer_id
+                    )
+                else:
+                    rows, me_row = await predictions_db.get_leaderboard_cycle(
+                        session, cycle_id=stream.cycle_id, limit=limit, viewer_id=viewer_id
+                    )
+                as_of = iso(stream.db_now)
+                entries_json = [_serialize_leaderboard_row(r) for r in rows]
+                self._lb_cache[cache_key] = (now_mono, as_of, entries_json)
+
+            me_payload: dict[str, Any] | None = None
+            if me_row is not None:
+                me_payload = _serialize_leaderboard_row(me_row)
+                if scope == "all" and viewer_id is not None:
+                    outcomes = await predictions_db.get_user_chronological_outcomes(
+                        session, user_id=viewer_id
+                    )
+                    current_streak, longest_streak = compute_streaks(outcomes)
+                    me_payload["currentStreak"] = current_streak
+                    me_payload["longestStreak"] = longest_streak
+
+        result: dict[str, Any] = {
+            "leaderboard": entries_json,
+            "scope": scope,
+            "cycle": cycle.cycle_no,
+            "asOf": as_of,
+            "tiePolicy": "shared_rank_competition",
+        }
+        if viewer_id is not None:
+            result["me"] = me_payload
+        return result
+
+    async def my_history(
+        self,
+        *,
+        match_id: str,
+        user_id: uuid.UUID,
+        scope: str,
+        cycle_no: int | None,
+        limit: int,
+    ) -> dict[str, Any]:
+        """Authenticated user's own prediction history and lifetime statistics."""
+        if match_id != live.PUBLIC_ID:
+            raise AppError("Match not found", code="MATCH_NOT_FOUND", status_code=404)
+        if scope not in ("recent", "current", "pending", "settled", "void", "all"):
+            raise AppError(
+                "scope must be one of recent, current, pending, settled, void, all",
+                code="VALIDATION_ERROR",
+                status_code=400,
+            )
+
+        async with self._sessions() as session:
+            stream = await live.read_stream(session)
+            if stream is None or stream.cycle_id is None:
+                raise AppError(
+                    "The live match is starting; try again shortly",
+                    code="SERVICE_UNAVAILABLE",
+                    status_code=503,
+                    headers={"Retry-After": "2"},
+                )
+            rows = await predictions_db.list_user_predictions(
+                session,
+                user_id=user_id,
+                current_cycle_id=stream.cycle_id,
+                scope=scope,
+                cycle_no=cycle_no,
+                limit=limit,
+            )
+            counts = await predictions_db.get_user_summary_counts(session, user_id=user_id)
+            outcomes = await predictions_db.get_user_chronological_outcomes(
+                session, user_id=user_id
+            )
+            _, me_row = await predictions_db.get_leaderboard_all(
+                session, limit=0, viewer_id=user_id
+            )
+
+        current_streak, longest_streak = compute_streaks(outcomes)
+        return {
+            "predictions": [serialize_prediction(r, match_id) for r in rows],
+            "stats": {
+                **counts,
+                "accuracy": compute_accuracy(counts["exact"], counts["settled"]),
+                "currentStreak": current_streak,
+                "longestStreak": longest_streak,
+                "rank": me_row.rank if me_row is not None else None,
+            },
+        }
+
+    def invalidate_cache(self) -> None:
+        self._lb_cache.clear()
+
+    async def verify_totals(self) -> list[dict[str, Any]]:
+        async with self._sessions() as session:
+            return await predictions_db.verify_leaderboard_totals(session)

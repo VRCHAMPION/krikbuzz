@@ -10,6 +10,7 @@ import os
 import socket
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
@@ -66,6 +67,8 @@ class LiveRuntime:
         )
         self.bus: EventBus = bus or LocalBus()
         self.history_slots = asyncio.Semaphore(settings.history_concurrency)
+        # Leader-only periodic recovery hooks (e.g. overdue prediction reconciliation).
+        self.maintenance_hooks: list[Callable[[], Awaitable[list[tuple[int, str]]]]] = []
         self.lease: Lease | None = None
         self.ticks = 0
         self.tick_failures = 0
@@ -198,6 +201,8 @@ class LiveRuntime:
                 group.create_task(self._renew_loop(lease))
                 group.create_task(self._simulate_loop(lease))
                 group.create_task(self._outbox_loop())
+                if self.maintenance_hooks:
+                    group.create_task(self._maintenance_loop())
         except* LeadershipLost as exc_group:
             reasons = [str(e) for e in exc_group.exceptions if str(e)]
             loss_reason = reasons[0] if reasons else "lease_expired_or_taken"
@@ -305,6 +310,23 @@ class LiveRuntime:
                     await self.bus.publish_event(frame)
             except TRANSIENT as exc:
                 log.warning("outbox_relay_failed", extra={"error_type": type(exc).__name__})
+
+    async def _maintenance_loop(self) -> None:
+        channel = self.hub.channels[PUBLIC_ID]
+        while True:
+            await asyncio.sleep(60.0)
+            for hook in self.maintenance_hooks:
+                try:
+                    outbox = await hook()
+                    if outbox:
+                        for _, frame in outbox:
+                            channel.ingest_event(frame)
+                            await self.bus.publish_event(frame)
+                        await self.service.publish_outbox([i for i, _ in outbox])
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    log.warning("maintenance_hook_failed", extra={"error_type": type(exc).__name__})
 
     # --- cached snapshot --------------------------------------------------------------------
 

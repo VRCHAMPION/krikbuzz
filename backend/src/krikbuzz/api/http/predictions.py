@@ -1,12 +1,12 @@
-"""Prediction endpoint: POST /api/matches/{id}/predictions (organizer contract)."""
+"""Prediction and leaderboard endpoints (organizer contract + personal history)."""
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 from starlette.responses import JSONResponse
 
-from krikbuzz.api.deps import require_fan_or_admin
+from krikbuzz.api.deps import get_optional_user, require_fan_or_admin
 from krikbuzz.app.auth.service import AuthenticatedUser
 from krikbuzz.app.predictions.service import PredictionExistsError, PredictionService
 from krikbuzz.domain.predictions import Bucket
@@ -60,3 +60,41 @@ async def submit_prediction(
             status_code=exc.status_code,
         )
     return JSONResponse({"prediction": prediction}, status_code=201)
+
+
+@router.get("/matches/{match_id}/leaderboard")
+async def get_leaderboard(
+    match_id: str,
+    service: Annotated[PredictionService, Depends(get_prediction_service)],
+    user: Annotated[AuthenticatedUser | None, Depends(get_optional_user)],
+    scope: str = Query(default="all"),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> JSONResponse:
+    """Public leaderboard (`scope=all` lifetime or `scope=cycle` current match cycle)."""
+    data = await service.leaderboard(
+        match_id=match_id,
+        scope=scope,
+        limit=limit,
+        viewer_id=user.id if user is not None else None,
+    )
+    return JSONResponse(data)
+
+
+@router.get("/matches/{match_id}/predictions/me")
+async def get_my_predictions(
+    match_id: str,
+    user: Annotated[AuthenticatedUser, Depends(require_fan_or_admin)],
+    service: Annotated[PredictionService, Depends(get_prediction_service)],
+    scope: str = Query(default="recent"),
+    cycle: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> JSONResponse:
+    """Authenticated user's own prediction history and lifetime statistics."""
+    data = await service.my_history(
+        match_id=match_id,
+        user_id=user.id,
+        scope=scope,
+        cycle_no=cycle,
+        limit=limit,
+    )
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
