@@ -58,6 +58,9 @@ services:
         "--port",
         "8000",
         "--reload",
+        # Frames are serialized once and shared between clients, so no per-socket compression.
+        "--ws-per-message-deflate",
+        "false",
         "--reload-dir",
         "/app/src",
         "--timeout-graceful-shutdown",
@@ -71,6 +74,9 @@ services:
       # Set JWT_SECRET in .env (see README) so sign-ins survive backend reloads. When blank,
       # development uses a random key per process.
       JWT_SECRET: ${JWT_SECRET:-}
+      # Live simulator: every instance may compete for the lease; one wins (see README).
+      SIMULATOR_ENABLED: ${SIMULATOR_ENABLED:-true}
+      TAIL_POLL_MS: ${TAIL_POLL_MS:-300}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173

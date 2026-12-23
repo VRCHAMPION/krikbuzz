@@ -155,6 +155,41 @@ Without Docker, run `$env:PYTHONPATH = "src"; uv run python -m krikbuzz.cli crea
 
 Failed logins are limited per email and address, per email, and per address (10, 30 and 60 per 15 minutes by default); sign-ups per address (30 per hour). Counters live in PostgreSQL, so they are shared by every backend instance and need no Redis. Windows are fixed, so a burst at a window edge can briefly allow up to twice the limit. The client address is the TCP peer. `X-Forwarded-For` is read only when the peer is listed in `TRUSTED_PROXIES`; without that, a client behind a shared proxy or NAT shares one bucket.
 
+## Live match
+
+On startup the backend creates the public match `demo` if it does not exist (no manual SQL) and one instance at a time, the holder of a database lease, plays a delivery every 2.8 s with the real cricket engine, forever, rotating the four teams. A restart resumes from the last committed delivery. Public sequence numbers (`seq`) never reset.
+
+| Endpoint                                | Notes                                                                                   |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /api/matches`                      | `{"matches":[...]}`                                                                     |
+| `GET /api/matches/demo`                 | Snapshot: score, scorecard, `latestSeq`, `cycleStartSeq`                                |
+| `GET /api/matches/demo/balls?since=N`   | `{"balls":[...]}`, every delivery with `seq > N`, streamed; `limit` is opt-in            |
+| `WS /ws?matchId=demo&since=N`           | `sync`, `ball` (replayed then live), `replay_complete`, `heartbeat`, `match_transition`  |
+| `POST /api/matches/demo/simulate`       | Administrator only. `{}` plays one delivery; `new_match`; `set_interval` (500-2900 ms)  |
+| `GET /api/admin/status`, `/api/freshness` | Simulator status (admin); newest delivery age (public, 503 if older than 30 s)         |
+
+A client loads the snapshot, remembers `latestSeq`, opens the socket with `since=latestSeq` and applies a delivery only when `seq == lastApplied + 1`. After any disconnect it reconnects with its own last sequence and the server replays everything it missed before going live. Settings (`SIMULATOR_ENABLED`, `TAIL_POLL_MS`, ...) are in `.env.example`.
+
+Play a delivery by hand (after creating an administrator, see above):
+
+```powershell
+$login = Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/auth/login -ContentType application/json -Body (@{email="you@example.com";password=(Read-Host "Password")} | ConvertTo-Json)
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/matches/demo/simulate -Headers @{Authorization="Bearer $($login.token)"}
+```
+
+### Local load and recovery verification
+
+These open real WebSocket connections to a server you started locally (non-local hosts are refused):
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe loadtest\ws_load.py baseline --clients 50 --deliveries 20   # 1,000 delivery-client pairs, about 1 minute
+.\.venv\Scripts\python.exe loadtest\ws_load.py recovery --clients 50 --drop 10 --gap 4  # disconnect 10, miss 4, reconnect with last seq
+.\.venv\Scripts\python.exe loadtest\ws_load.py restart  --clients 50 --restart-cmd "docker compose -f ..\compose.yaml restart backend"
+```
+
+Latency is the client's receipt time minus the `timestamp` the server wrote just before committing the delivery, on the same machine's clock. It shows the local software path only; it says nothing about a real network or about 100,000 fans.
+
 ## Project layout
 
 ```text
@@ -175,7 +210,7 @@ compose.yaml    Local development stack
 | Docker Compose development environment                   | Implemented     |
 | CI workflow (lint, types, tests, build)                  | Written; not yet run on GitHub |
 | Cricket rules engine, scorecards, seeded T20 simulation (`backend/src/krikbuzz/domain/cricket`, no I/O) | Implemented and tested |
-| Persisting deliveries, live simulator loop, WebSocket hub | Not started     |
+| Persistent live simulation, WebSocket hub, replay, admin controls | Implemented     |
 | Authentication, roles, rate limiting, admin CLI          | Implemented     |
 | Predictions, chat, AI features                           | Not started     |
 | Product UI, PWA, deployment                              | Not started     |
