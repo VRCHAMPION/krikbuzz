@@ -13,13 +13,13 @@ dependencies = [
   "redis>=8,<9",
   "argon2-cffi>=25.1.0",
   "pyjwt>=2.15.1",
+  "httpx>=0.29,<0.30",
 ]
 
 [dependency-groups]
 dev = [
   "pytest>=9,<10",
   "pytest-asyncio>=1.5,<2",
-  "httpx>=0.29,<0.30",
   "ruff>=0.15",
   "mypy>=1.19",
   "hypothesis>=6.177.1",

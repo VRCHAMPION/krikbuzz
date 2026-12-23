@@ -457,6 +457,7 @@ dependencies = [
     { name = "argon2-cffi" },
     { name = "asyncpg" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
     { name = "redis" },
@@ -466,7 +467,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "hypothesis" },
     { name = "mypy" },
     { name = "pytest" },
@@ -480,6 +480,7 @@ requires-dist = [
     { name = "argon2-cffi", specifier = ">=25.1.0" },
     { name = "asyncpg", specifier = ">=0.32,<0.33" },
     { name = "fastapi", specifier = ">=0.168,<0.169" },
+    { name = "httpx", specifier = ">=0.29,<0.30" },
     { name = "pydantic-settings", specifier = ">=2.10,<3" },
     { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "redis", specifier = ">=8,<9" },
@@ -489,7 +490,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.29,<0.30" },
     { name = "hypothesis", specifier = ">=6.177.1" },
     { name = "mypy", specifier = ">=1.19" },
     { name = "pytest", specifier = ">=9,<10" },
