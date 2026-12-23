@@ -18,8 +18,8 @@ from tests.conftest import assert_test_database, ensure_database, make_settings,
 from tests.conftest import sibling_database_url as _sibling
 
 LIVE_TABLES = (
-    "ops_events, outbox_events, ball_commentary, balls, simulator_leases, "
-    "match_cycles, match_streams"
+    "predictions, leaderboard_totals, ops_events, outbox_events, ball_commentary, balls, "
+    "simulator_leases, match_cycles, match_streams"
 )
 
 

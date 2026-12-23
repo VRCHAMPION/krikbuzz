@@ -28,7 +28,7 @@ async def test_upgrade_downgrade_and_reupgrade_keep_earlier_tables(
 
     await run_alembic(command.upgrade, url, "head")  # an existing database moves forward
     names, version = await tables_and_version(url)
-    assert version == "0003_live_match_stream" and names >= LIVE
+    assert version == "0004_predictions_and_leaderboard" and names >= LIVE
 
     await run_alembic(command.downgrade, url, "0002_users_and_rate_counters")
     names, version = await tables_and_version(url)

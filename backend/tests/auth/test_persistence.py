@@ -15,7 +15,7 @@ from tests.conftest import assert_test_database, run_alembic
 
 pytestmark = pytest.mark.db
 
-HEAD = "0003_live_match_stream"
+HEAD = "0004_predictions_and_leaderboard"
 
 
 async def tables_and_version(url: str) -> tuple[set[str], str | None]:
