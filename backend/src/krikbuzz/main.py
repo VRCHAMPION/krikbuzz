@@ -11,14 +11,18 @@ from datetime import timedelta
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
+from krikbuzz.api import ws
 from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
-from krikbuzz.api.http import auth, health
+from krikbuzz.api.http import auth, health, live
 from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from krikbuzz.app.auth.passwords import PasswordService
 from krikbuzz.app.auth.service import AuthService
 from krikbuzz.app.auth.tokens import TokenService
+from krikbuzz.app.live.bus import RedisBus
+from krikbuzz.app.live.runtime import LiveRuntime, new_instance_id
 from krikbuzz.app.observability.logging import configure_logging
 from krikbuzz.app.ratelimit import RateLimiter
 from krikbuzz.app.readiness import ReadinessProbe
@@ -51,20 +55,35 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     app.state.engine = engine
     app.state.session_factory = session_factory
+    limiter = RateLimiter(session_factory)
+    app.state.limiter = limiter
     app.state.auth = AuthService(
         sessions=session_factory,
         passwords=passwords,
         tokens=app.state.tokens,
-        limiter=RateLimiter(session_factory),
+        limiter=limiter,
         settings=settings,
     )
     app.state.redis = redis
     app.state.readiness = probe
+    runtime: LiveRuntime | None = None
+    if settings.live_enabled:
+        instance_id = new_instance_id()
+        runtime = LiveRuntime(
+            session_factory,
+            settings,
+            bus=RedisBus(redis, instance_id) if redis is not None else None,
+            instance_id=instance_id,
+        )
+        runtime.start()
+    app.state.live = runtime
     log.info("startup", extra={"env": settings.app_env, "event_bus": settings.event_bus})
     try:
         yield
     finally:
         probe.draining = True  # readiness turns 503 first so proxies stop routing here
+        if runtime is not None:
+            await runtime.stop()  # release the simulator lease, close sockets with 1012
         if redis is not None:
             await redis.aclose()
         passwords.close()
@@ -111,10 +130,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
             expose_headers=["X-Request-ID", "Retry-After"],
         )
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
     # Added last so it is outermost: it sees every response, including CORS and error ones.
     app.add_middleware(RequestContextMiddleware)
 
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(live.router)
+    app.include_router(ws.router)
     return app
