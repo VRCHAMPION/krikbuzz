@@ -28,7 +28,7 @@ cd krikbuzz-live
 docker compose up --build
 ```
 
-Optional: copy `.env.example` to `.env` to override defaults (`Copy-Item .env.example .env`). Every value has a working local default, so this is not required.
+Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` (required by `compose.yaml`; changing it later does not rotate an already-initialized database volume's password). Set `DATABASE_URL` and `TEST_DATABASE_URL` in `.env` if you run the backend or tests outside Docker.
 
 | Service         | URL                                | Notes                                         |
 | --------------- | ---------------------------------- | --------------------------------------------- |
@@ -63,7 +63,7 @@ docker compose up -d postgres
 # Backend (http://localhost:8000)
 cd backend
 uv sync
-$env:DATABASE_URL = "postgresql+asyncpg://krikbuzz:krikbuzz_dev@127.0.0.1:5433/krikbuzz"
+$env:DATABASE_URL = "postgresql+asyncpg://krikbuzz:<your-password>@127.0.0.1:5433/krikbuzz"
 uv run alembic upgrade head
 uv run uvicorn --factory krikbuzz.main:create_app --app-dir src --reload
 
