@@ -17,13 +17,14 @@ from fastapi.middleware.gzip import GZipMiddleware
 from krikbuzz.api import ws
 from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
-from krikbuzz.api.http import auth, chat, health, live, predictions
+from krikbuzz.api.http import auth, chat, commentary, health, live, predictions
 from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from krikbuzz.app.auth.passwords import PasswordService
 from krikbuzz.app.auth.service import AuthService
 from krikbuzz.app.auth.tokens import TokenService
 from krikbuzz.app.chat.moderation import ModerationService
 from krikbuzz.app.chat.service import ChatService
+from krikbuzz.app.commentary import CommentaryWorker
 from krikbuzz.app.live.bus import RedisBus
 from krikbuzz.app.live.runtime import LiveRuntime, new_instance_id
 from krikbuzz.app.observability.logging import configure_logging
@@ -98,6 +99,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     app.state.redis = redis
     app.state.readiness = probe
+    commentary_worker = CommentaryWorker(
+        session_factory,
+        llm_router,
+        batch_size=settings.ai_commentary_batch_size,
+        max_wait_s=settings.ai_commentary_max_wait_s,
+        max_tokens_per_item=settings.ai_commentary_max_tokens,
+        min_spacing_s=settings.ai_commentary_min_spacing_s,
+        max_permanent_failures=settings.ai_commentary_max_permanent_failures,
+        daily_budget=settings.ai_commentary_daily_budget,
+        recovery_rpm=settings.ai_commentary_recovery_rpm,
+        timeout_s=max(2.0, settings.ai_timeout_s),
+    )
+    app.state.commentary_worker = commentary_worker
     runtime: LiveRuntime | None = None
     if settings.live_enabled:
         instance_id = new_instance_id()
@@ -107,10 +121,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             bus=RedisBus(redis, instance_id) if redis is not None else None,
             instance_id=instance_id,
         )
+        commentary_worker.set_publisher(runtime.publish_outbox_frames)
         runtime.service.delivery_hooks.append(settle_on_delivery)
         runtime.service.abandon_hooks.append(void_on_abandon)
         runtime.maintenance_hooks.append(app.state.predictions.reconcile_pending)
         runtime.maintenance_hooks.append(app.state.chat.cleanup_expired)
+        runtime.on_ball_published.append(commentary_worker.wake)
+        runtime.leader_tasks.append(commentary_worker.run)
         runtime.start()
     app.state.live = runtime
     log.info("startup", extra={"env": settings.app_env, "event_bus": settings.event_bus})
@@ -181,6 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(live.router)
     app.include_router(predictions.router)
+    app.include_router(commentary.router)
     app.include_router(chat.router)
     app.include_router(ws.router)
     return app

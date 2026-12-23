@@ -111,6 +111,7 @@ def build_snapshot(
     previous: dict[str, Any] | None,
     gate_innings: int = 1,
     gate_next_over: int = 1,
+    commentary_map: dict[int, tuple[str, str | None, int]] | None = None,
 ) -> dict[str, Any]:
     setup = state.setup
     inn = state.current_innings
@@ -121,19 +122,25 @@ def build_snapshot(
     bowler = inn.bowler_line(inn.current_bowler_id) if inn.current_bowler_id else None
     first = state.innings[0]
     recent = recent_of(state)
-    recent_items = [
-        {
-            "seq": latest_seq - (len(recent) - 1 - i),
-            "label": d.label,
-            "innings": d.innings,
-            "runsOffBat": d.outcome.bat_runs,
-            "extraType": d.outcome.extra.value,
-            "totalRuns": d.total_runs,
-            "boundary": d.outcome.boundary,
-            "wicket": d.dismissed_id is not None,
-        }
-        for i, d in enumerate(recent)
-    ]
+    cmap = commentary_map or {}
+    recent_items = []
+    for i, d in enumerate(recent):
+        seq = latest_seq - (len(recent) - 1 - i)
+        cinfo = cmap.get(seq)
+        recent_items.append(
+            {
+                "seq": seq,
+                "label": d.label,
+                "innings": d.innings,
+                "runsOffBat": d.outcome.bat_runs,
+                "extraType": d.outcome.extra.value,
+                "totalRuns": d.total_runs,
+                "boundary": d.outcome.boundary,
+                "wicket": d.dismissed_id is not None,
+                "commentary": cinfo[1] if cinfo is not None else None,
+                "commentaryStatus": cinfo[0] if cinfo is not None else "pending",
+            }
+        )
     return {
         "matchId": public_id,
         "simulated": simulated,

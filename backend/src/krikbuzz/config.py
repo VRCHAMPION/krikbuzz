@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     ai_commentary_max_tokens: int = Field(default=120, ge=32, le=512)
     ai_commentary_max_concurrency: int = Field(default=2, ge=1, le=16)
     ai_commentary_batch_size: int = Field(default=4, ge=1, le=12)
+    ai_commentary_max_wait_s: float = Field(default=9.0, gt=0.1, le=60.0)
+    ai_commentary_min_spacing_s: float = Field(default=0.0, ge=0.0, le=60.0)
+    ai_commentary_max_permanent_failures: int = Field(default=5, ge=1, le=5)
+    ai_commentary_daily_budget: int = Field(default=0, ge=0)  # 0 = unlimited
+    ai_commentary_recovery_rpm: int = Field(default=10, ge=1, le=600)
     ai_ask_model: str = ""
     ai_ask_max_tokens: int = Field(default=256, ge=32, le=1024)
     ai_ask_max_concurrency: int = Field(default=4, ge=1, le=32)

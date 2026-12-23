@@ -504,6 +504,8 @@ class PgBallStore:
         return int(value or 0)
 
     async def load_tail(self, limit: int) -> list[tuple[int, str]]:
+        from krikbuzz.infra.db import commentary as commentary_db
+
         async with self._sessions() as session:
             rows = await session.execute(
                 text(
@@ -513,11 +515,13 @@ class PgBallStore:
                 {"id": STREAM_ID, "limit": limit},
             )
             found = [(int(r[0]), str(r[1])) for r in rows]
-        found.reverse()
-        return found
+            found.reverse()
+            return await commentary_db.hydrate_ball_rows(session, found)
 
     async def fetch_after(self, after: int, upto: int | None, limit: int) -> list[tuple[int, str]]:
         """Deliveries with after < seq <= upto (no upper bound when None), in order."""
+        from krikbuzz.infra.db import commentary as commentary_db
+
         async with self._sessions() as session:
             if upto is None:
                 rows = await session.execute(
@@ -535,4 +539,5 @@ class PgBallStore:
                     ),
                     {"id": STREAM_ID, "a": after, "u": upto, "limit": limit},
                 )
-            return [(int(r[0]), str(r[1])) for r in rows]
+            raw = [(int(r[0]), str(r[1])) for r in rows]
+            return await commentary_db.hydrate_ball_rows(session, raw)

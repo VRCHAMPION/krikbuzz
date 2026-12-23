@@ -16,6 +16,7 @@ from krikbuzz.app.live.runtime import LiveRuntime
 from krikbuzz.app.live.service import StreamNotReady
 from krikbuzz.app.ratelimit import RateLimiter
 from krikbuzz.errors import AppError
+from krikbuzz.infra.db import commentary as commentary_db
 from krikbuzz.infra.db.live import PUBLIC_ID
 
 router = APIRouter(prefix="/api", tags=["live"])
@@ -193,6 +194,7 @@ async def admin_status(
 ) -> JSONResponse:
     moderation = getattr(request.app.state, "moderation", None)
     llm_router = getattr(request.app.state, "llm_router", None)
+    commentary_worker = getattr(request.app.state, "commentary_worker", None)
     body: dict[str, Any] = {"simulator": await _simulator_view(live), "instance": live.metrics()}
     if moderation is not None:
         body["moderation"] = {
@@ -201,6 +203,10 @@ async def admin_status(
         }
     if llm_router is not None:
         body["ai"] = llm_router.status_snapshot()
+    if commentary_worker is not None:
+        async with request.app.state.session_factory() as session:
+            db_stats = await commentary_db.commentary_stats(session)
+        body["commentary"] = {**db_stats, **commentary_worker.metrics()}
     return JSONResponse(body)
 
 

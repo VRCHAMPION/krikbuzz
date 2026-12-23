@@ -11,6 +11,7 @@ import json
 import sys
 from pathlib import Path
 
+from krikbuzz.ai_eval.commentary_eval import evaluate_commentary, load_commentary_dataset
 from krikbuzz.ai_eval.evaluator import evaluate_moderation, load_dataset
 from krikbuzz.ai_eval.smoke import run_smoke_test
 from krikbuzz.config import Settings
@@ -43,6 +44,19 @@ async def _run(args: argparse.Namespace) -> int:
             print(json.dumps(report, indent=2))
             return 0 if report["allPassed"] else 1
 
+        if args.command == "commentary-eval":
+            deliveries = load_commentary_dataset(Path(args.dataset))
+            if args.limit is not None:
+                deliveries = deliveries[: max(0, args.limit)]
+            report = await evaluate_commentary(
+                deliveries,
+                provider,
+                batch_size=args.batch_size,
+                timeout_s=max(4.0, settings.ai_timeout_s),
+            )
+            print(json.dumps(report, indent=2))
+            return 0
+
         cases = load_dataset(Path(args.dataset))
         if args.limit is not None:
             cases = cases[: max(0, args.limit)]
@@ -69,6 +83,10 @@ def main() -> int:
     ev.add_argument(
         "--llm-only", action="store_true", help="Skip deterministic blocklist pre-check"
     )
+    ce = sub.add_parser("commentary-eval", help="Evaluate commentary grounding on synthetic balls")
+    ce.add_argument("--dataset", default="tests/ai/commentary_dataset.json")
+    ce.add_argument("--batch-size", type=int, default=4)
+    ce.add_argument("--limit", type=int, default=None)
     args = parser.parse_args()
     return asyncio.run(_run(args))
 

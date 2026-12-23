@@ -10,7 +10,7 @@ import os
 import socket
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
@@ -69,6 +69,9 @@ class LiveRuntime:
         self.history_slots = asyncio.Semaphore(settings.history_concurrency)
         # Leader-only periodic recovery hooks (e.g. overdue prediction reconciliation).
         self.maintenance_hooks: list[Callable[[], Awaitable[list[tuple[int, str]]]]] = []
+        # Leader-only asynchronous background workers (e.g. micro-batched AI commentary).
+        self.leader_tasks: list[Callable[[], Coroutine[Any, Any, None]]] = []
+        self.on_ball_published: list[Callable[[], None]] = []
         self.lease: Lease | None = None
         self.ticks = 0
         self.tick_failures = 0
@@ -129,15 +132,21 @@ class LiveRuntime:
 
     # --- publishing (after commit only) -----------------------------------------------------
 
+    async def publish_outbox_frames(self, outbox: list[tuple[int, str]]) -> None:
+        channel = self.hub.channels[PUBLIC_ID]
+        for _, frame in outbox:
+            channel.ingest_event(frame)
+            await self.bus.publish_event(frame)
+        await self.service.publish_outbox([i for i, _ in outbox])
+
     async def publish_tick(self, result: TickResult) -> None:
         channel = self.hub.channels[PUBLIC_ID]
         await channel.ingest(result.seq, result.payload_text)
         await self.bus.publish_ball(result.seq, result.payload_text)
         if result.outbox:
-            for _, frame in result.outbox:
-                channel.ingest_event(frame)
-                await self.bus.publish_event(frame)
-            await self.service.publish_outbox([i for i, _ in result.outbox])
+            await self.publish_outbox_frames(result.outbox)
+        for cb in self.on_ball_published:
+            cb()
 
     async def publish_change(self, change: MatchChange) -> None:
         channel = self.hub.channels[PUBLIC_ID]
@@ -203,6 +212,8 @@ class LiveRuntime:
                 group.create_task(self._outbox_loop())
                 if self.maintenance_hooks:
                     group.create_task(self._maintenance_loop())
+                for runner in self.leader_tasks:
+                    group.create_task(runner())
         except* LeadershipLost as exc_group:
             reasons = [str(e) for e in exc_group.exceptions if str(e)]
             loss_reason = reasons[0] if reasons else "lease_expired_or_taken"

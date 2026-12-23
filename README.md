@@ -215,6 +215,7 @@ cd backend
 $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe -m krikbuzz.ai_eval smoke-test
 .\.venv\Scripts\python.exe -m krikbuzz.ai_eval moderation-eval --dataset tests\ai\moderation_dataset.json
+.\.venv\Scripts\python.exe -m krikbuzz.ai_eval commentary-eval --dataset tests\ai\commentary_dataset.json --batch-size 4
 ```
 
 These commands never run automatically in CI. Note: free-tier endpoints that train on submitted user data (such as Gemini's free tier) must not be used for public fan chat.

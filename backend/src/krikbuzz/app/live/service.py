@@ -21,7 +21,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from krikbuzz.app.live.codec import decode_state, encode_state
+from krikbuzz.app.live.codec import decode_state, encode_state, recent_of
 from krikbuzz.app.live.payload import ball_payload, compact, control_frame, result_payload
 from krikbuzz.app.live.snapshot import build_snapshot
 from krikbuzz.config import Settings
@@ -32,6 +32,7 @@ from krikbuzz.domain.cricket.generation import make_cycle_setup, simulate_step
 from krikbuzz.domain.cricket.models import MatchSetup
 from krikbuzz.domain.cricket.state import MatchState, MatchStatus
 from krikbuzz.domain.predictions import gate_from_innings
+from krikbuzz.infra.db import commentary as commentary_db
 from krikbuzz.infra.db import live
 from krikbuzz.infra.db.engine import session_scope
 
@@ -453,10 +454,13 @@ class LiveService:
     async def snapshot(self) -> dict[str, Any]:
         async with self._sessions() as session:
             rows = await live.read_snapshot_rows(session)
-        if rows is None:
-            raise StreamNotReady
-        stream, cycle = rows.stream, rows.cycle
-        state = decode_state(cycle.state, _setup(cycle.cycle_no, stream.root_seed))
+            if rows is None:
+                raise StreamNotReady
+            stream, cycle = rows.stream, rows.cycle
+            state = decode_state(cycle.state, _setup(cycle.cycle_no, stream.root_seed))
+            recent = recent_of(state)
+            recent_seqs = [stream.last_seq - (len(recent) - 1 - i) for i in range(len(recent))]
+            cmap = await commentary_db.fetch_commentary_map(session, recent_seqs)
         return build_snapshot(
             public_id=stream.public_id,
             simulated=stream.simulated,
@@ -470,6 +474,7 @@ class LiveService:
             previous=rows.previous_result,
             gate_innings=stream.innings,
             gate_next_over=stream.next_over_no,
+            commentary_map=cmap,
         )
 
     async def freshness(self) -> dict[str, Any]:
