@@ -68,6 +68,9 @@ services:
       APP_ENV: development
       # Bind mounts on Windows do not deliver file events reliably, so poll for source changes.
       WATCHFILES_FORCE_POLLING: "true"
+      # Set JWT_SECRET in .env (see README) so sign-ins survive backend reloads. When blank,
+      # development uses a random key per process.
+      JWT_SECRET: ${JWT_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173

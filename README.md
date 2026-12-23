@@ -119,6 +119,42 @@ uv run alembic revision -m "describe change"
 
 Docker Compose runs `alembic upgrade head` automatically before the backend starts.
 
+## Authentication
+
+Accounts are stored in PostgreSQL (migration `0002_users_and_rate_counters`). Passwords are hashed with Argon2id. Access tokens are signed JWTs (HS256) sent as `Authorization: Bearer <token>`.
+
+| Endpoint                | Purpose                                                              |
+| ----------------------- | -------------------------------------------------------------------- |
+| `POST /api/auth/signup` | `{email, password, name}` returns `201 {token, user}`; always a fan  |
+| `POST /api/auth/login`  | `{email, password}` returns `200 {token, user}`                      |
+| `GET /api/auth/me`      | Current user as `{user}`; `401` without a valid token               |
+
+Errors use `{"detail", "code"}`: `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS | TOKEN_INVALID | TOKEN_EXPIRED | AUTHENTICATION_REQUIRED`, `403 FORBIDDEN | ACCOUNT_DISABLED`, `409 EMAIL_TAKEN`, `429 RATE_LIMITED` (with `Retry-After`).
+
+### Signing key
+
+Create a key and put it in the git-ignored `.env` as `JWT_SECRET` (at least 32 bytes; required when `APP_ENV=production`, where the server refuses to start without it):
+
+```powershell
+$b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+If it is blank in development the backend generates a random key per process, so tokens stop working whenever it restarts.
+
+### Administrator accounts
+
+Administrators cannot sign up through the API. Create one from the command line; the password is typed at a hidden prompt (or piped with `--password-stdin`), never passed as an argument:
+
+```powershell
+docker compose exec backend python -m krikbuzz.cli create-admin --email you@example.com --name "Local Admin"
+```
+
+Without Docker, run `$env:PYTHONPATH = "src"; uv run python -m krikbuzz.cli create-admin ...` from `backend`. If the account is already an administrator nothing changes. If it exists as a fan, add `--promote` to grant admin rights (the password stays as it is). Roles are always read from the database, so a change applies to existing tokens at once.
+
+### Rate limits and proxies
+
+Failed logins are limited per email and address, per email, and per address (10, 30 and 60 per 15 minutes by default); sign-ups per address (30 per hour). Counters live in PostgreSQL, so they are shared by every backend instance and need no Redis. Windows are fixed, so a burst at a window edge can briefly allow up to twice the limit. The client address is the TCP peer. `X-Forwarded-For` is read only when the peer is listed in `TRUSTED_PROXIES`; without that, a client behind a shared proxy or NAT shares one bucket.
+
 ## Project layout
 
 ```text
@@ -134,11 +170,12 @@ compose.yaml    Local development stack
 | -------------------------------------------------------- | --------------- |
 | `GET /api/health`, `GET /api/ready`                      | Implemented     |
 | Configuration, logging, error handling, request ids     | Implemented     |
-| PostgreSQL connection, migrations environment            | Implemented (no domain tables yet) |
+| PostgreSQL connection, migrations, users table           | Implemented     |
 | Frontend shell with live backend status                  | Implemented     |
 | Docker Compose development environment                   | Implemented     |
 | CI workflow (lint, types, tests, build)                  | Written; not yet run on GitHub |
 | Cricket rules engine, scorecards, seeded T20 simulation (`backend/src/krikbuzz/domain/cricket`, no I/O) | Implemented and tested |
 | Persisting deliveries, live simulator loop, WebSocket hub | Not started     |
-| Authentication, predictions, chat, AI features           | Not started     |
+| Authentication, roles, rate limiting, admin CLI          | Implemented     |
+| Predictions, chat, AI features                           | Not started     |
 | Product UI, PWA, deployment                              | Not started     |

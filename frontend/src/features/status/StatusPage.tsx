@@ -1,3 +1,4 @@
+import { AuthPanel } from '@/features/auth/AuthPanel';
 import { useBackendStatus, type BackendState } from './useBackendStatus';
 
 const LABELS: Record<BackendState, { text: string; className: string }> = {
@@ -61,6 +62,8 @@ export function StatusPage() {
           </button>
         )}
       </div>
+
+      <AuthPanel />
     </section>
   );
 }

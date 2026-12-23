@@ -149,7 +149,9 @@ async def test_cors_allows_only_configured_origins() -> None:
 
 
 async def test_docs_are_disabled_in_production() -> None:
-    async with client_for(build_app(app_env="production")) as client:
+    async with client_for(
+        build_app(app_env="production", jwt_secret="Prod-Secret-9fK2xQ7LmZ4vB8nR1tYw6HdC3sJ5aE0u")
+    ) as client:
         assert (await client.get("/api/openapi.json")).status_code == 404
     async with client_for(build_app()) as client:
         assert (await client.get("/api/openapi.json")).status_code == 200

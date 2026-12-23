@@ -5,6 +5,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appRoutes } from '@/app/routes';
+import { AuthProvider } from '@/lib/auth/AuthProvider';
 
 type Reply = { status?: number; body: unknown } | 'network-error';
 
@@ -28,7 +29,9 @@ function renderApp() {
   const router = createMemoryRouter(appRoutes, { initialEntries: ['/'] });
   return render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
     </QueryClientProvider>,
   );
 }
