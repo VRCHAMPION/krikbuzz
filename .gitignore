@@ -1,5 +1,6 @@
 # Local planning and IDE configuration (kept out of the public repository)
 .kiro/
+.codeatlas/
 .vscode/
 .idea/
 *.code-workspace
