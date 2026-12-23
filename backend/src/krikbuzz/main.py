@@ -4,6 +4,7 @@ Run with: uvicorn --factory krikbuzz.main:create_app
 """
 
 import logging
+import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -16,11 +17,13 @@ from fastapi.middleware.gzip import GZipMiddleware
 from krikbuzz.api import ws
 from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
-from krikbuzz.api.http import auth, health, live, predictions
+from krikbuzz.api.http import auth, chat, health, live, predictions
 from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from krikbuzz.app.auth.passwords import PasswordService
 from krikbuzz.app.auth.service import AuthService
 from krikbuzz.app.auth.tokens import TokenService
+from krikbuzz.app.chat.moderation import ModerationService
+from krikbuzz.app.chat.service import ChatService
 from krikbuzz.app.live.bus import RedisBus
 from krikbuzz.app.live.runtime import LiveRuntime, new_instance_id
 from krikbuzz.app.observability.logging import configure_logging
@@ -33,9 +36,30 @@ from krikbuzz.app.ratelimit import RateLimiter
 from krikbuzz.app.readiness import ReadinessProbe
 from krikbuzz.config import Settings, get_settings
 from krikbuzz.infra.db.engine import create_engine, create_session_factory
+from krikbuzz.infra.llm.base import LLMProvider
+from krikbuzz.infra.llm.openai_compat import OpenAICompatibleProvider
 from krikbuzz.infra.redis.client import create_redis
 
 log = logging.getLogger(__name__)
+_CHAT_PATH_RE = re.compile(r"^/api/matches/[^/]+/chat/?$")
+
+
+def _build_llm_provider(settings: Settings) -> LLMProvider | None:
+    if settings.ai_provider != "openai_compatible":
+        return None
+    api_key = settings.ai_api_key.get_secret_value() if settings.ai_api_key is not None else ""
+    if not api_key.strip() or not settings.ai_model.strip():
+        log.warning(
+            "ai_provider_incomplete",
+            extra={"provider": settings.ai_provider, "has_model": bool(settings.ai_model.strip())},
+        )
+        return None
+    return OpenAICompatibleProvider(
+        api_key=api_key,
+        model=settings.ai_model,
+        base_url=settings.ai_base_url,
+        max_concurrency=settings.ai_max_concurrency,
+    )
 
 
 @asynccontextmanager
@@ -63,6 +87,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     limiter = RateLimiter(session_factory)
     app.state.limiter = limiter
     app.state.predictions = PredictionService(session_factory, limiter)
+    # Reuse a pre-injected moderation service if a test supplied one via app.state.
+    moderation: ModerationService | None = getattr(app.state, "moderation", None)
+    owns_moderation = moderation is None
+    if moderation is None:
+        provider = _build_llm_provider(settings)
+        moderation = ModerationService(
+            provider,
+            timeout_s=settings.ai_timeout_s,
+            max_tokens=settings.ai_moderation_max_tokens,
+        )
+        app.state.moderation = moderation
+    app.state.chat = ChatService(
+        session_factory,
+        moderation,
+        window_s=settings.chat_rate_window_s,
+        max_per_window=settings.chat_rate_limit,
+    )
     app.state.auth = AuthService(
         sessions=session_factory,
         passwords=passwords,
@@ -84,6 +125,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runtime.service.delivery_hooks.append(settle_on_delivery)
         runtime.service.abandon_hooks.append(void_on_abandon)
         runtime.maintenance_hooks.append(app.state.predictions.reconcile_pending)
+        runtime.maintenance_hooks.append(app.state.chat.cleanup_expired)
         runtime.start()
     app.state.live = runtime
     log.info("startup", extra={"env": settings.app_env, "event_bus": settings.event_bus})
@@ -93,6 +135,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         probe.draining = True  # readiness turns 503 first so proxies stop routing here
         if runtime is not None:
             await runtime.stop()  # release the simulator lease, close sockets with 1012
+        if owns_moderation and moderation is not None:
+            await moderation.aclose()
         if redis is not None:
             await redis.aclose()
         passwords.close()
@@ -140,7 +184,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             expose_headers=["X-Request-ID", "Retry-After"],
         )
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
-    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        max_bytes=settings.max_body_bytes,
+        path_limits=((_CHAT_PATH_RE, settings.chat_max_body_bytes),),
+    )
     # Added last so it is outermost: it sees every response, including CORS and error ones.
     app.add_middleware(RequestContextMiddleware)
 
@@ -148,5 +196,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(live.router)
     app.include_router(predictions.router)
+    app.include_router(chat.router)
     app.include_router(ws.router)
     return app

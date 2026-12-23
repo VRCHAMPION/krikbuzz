@@ -64,6 +64,19 @@ class Settings(BaseSettings):
     # Proxies whose X-Forwarded-For header may be believed (IP addresses or CIDR ranges).
     trusted_proxies: Annotated[list[str], NoDecode] = []
     max_body_bytes: int = Field(default=16 * 1024, ge=1024)
+    chat_max_body_bytes: int = Field(default=4 * 1024, ge=512, le=16 * 1024)
+    chat_rate_limit: int = Field(default=5, ge=1, le=60)
+    chat_rate_window_s: float = Field(default=10.0, gt=0.1, le=300.0)
+
+    # --- AI / LLM provider (moderation, commentary, Ask, summaries) -------------------------
+    # Default "disabled" fails closed for chat moderation (HTTP 503) when unconfigured.
+    ai_provider: Literal["disabled", "openai_compatible"] = "disabled"
+    ai_model: str = ""
+    ai_api_key: SecretStr | None = None
+    ai_base_url: str = "https://api.openai.com/v1"
+    ai_timeout_s: float = Field(default=4.0, gt=0.1, le=30.0)
+    ai_max_concurrency: int = Field(default=8, ge=1, le=64)
+    ai_moderation_max_tokens: int = Field(default=64, ge=16, le=512)
     # --- live match ---------------------------------------------------------------------------
     live_enabled: bool = True  # initialise the demo stream and serve live data
     simulator_enabled: bool = True  # this instance may compete for the automatic simulator lease
@@ -111,7 +124,7 @@ class Settings(BaseSettings):
                 raise ValueError("TRUSTED_PROXIES must list IP addresses or CIDR ranges") from exc
         return value
 
-    @field_validator("jwt_secret", mode="before")
+    @field_validator("jwt_secret", "ai_api_key", mode="before")
     @classmethod
     def _blank_secret_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
@@ -149,6 +162,14 @@ class Settings(BaseSettings):
                 raise ValueError("REDIS_URL is required when EVENT_BUS=redis")
             if not self.redis_url.startswith(("redis://", "rediss://")):
                 raise ValueError("REDIS_URL must start with redis:// or rediss://")
+        return self
+
+    @model_validator(mode="after")
+    def _check_ai_base_url(self) -> Self:
+        if self.ai_provider == "openai_compatible" and not self.ai_base_url.startswith(
+            ("https://", "http://")
+        ):
+            raise ValueError("AI_BASE_URL must start with https:// or http://")
         return self
 
     @property

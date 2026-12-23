@@ -189,9 +189,16 @@ async def simulate(
 
 @router.get("/admin/status")
 async def admin_status(
-    live: LiveDep, _: Annotated[AuthenticatedUser, Depends(require_admin)]
+    request: Request, live: LiveDep, _: Annotated[AuthenticatedUser, Depends(require_admin)]
 ) -> JSONResponse:
-    return JSONResponse({"simulator": await _simulator_view(live), "instance": live.metrics()})
+    moderation = getattr(request.app.state, "moderation", None)
+    body: dict[str, Any] = {"simulator": await _simulator_view(live), "instance": live.metrics()}
+    if moderation is not None:
+        body["moderation"] = {
+            "configured": moderation.configured,
+            **moderation.recent_failures(),
+        }
+    return JSONResponse(body)
 
 
 @router.get("/freshness")
