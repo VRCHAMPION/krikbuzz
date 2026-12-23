@@ -19,11 +19,39 @@ from sqlalchemy.pool import NullPool
 from krikbuzz.config import Settings
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_DIR.parent
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+asyncpg://krikbuzz@127.0.0.1:5433/krikbuzz_test"  # password supplied via env
 )
 TEST_JWT_SECRET = secrets.token_urlsafe(48)
 _SAFE_TEST_DB = re.compile(r"^[a-z0-9_]+_test$")
+_ALLOWED_LOCAL_ENV_KEYS = frozenset({"TEST_DATABASE_URL", "DATABASE_URL"})
+
+
+def _load_local_env() -> None:
+    """Populate unset test database vars from a local `.env` outside CI.
+
+    Explicit environment variables always take precedence, and CI never reads local `.env` files.
+    """
+    if os.environ.get("CI"):
+        return
+    for env_path in (BACKEND_DIR / ".env", REPO_ROOT / ".env"):
+        if not env_path.is_file():
+            continue
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            if key not in _ALLOWED_LOCAL_ENV_KEYS or key in os.environ:
+                continue
+            value = value.strip().strip('"').strip("'")
+            if value:
+                os.environ[key] = value
+
+
+_load_local_env()
 
 
 def make_settings(**overrides: object) -> Settings:
