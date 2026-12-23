@@ -33,6 +33,7 @@ def make_settings(**overrides: object) -> Settings:
         "log_format": "text",
         "database_url": DEFAULT_TEST_DATABASE_URL,
         "ready_cache_s": 0,
+        "live_enabled": False,
         **overrides,
     }
     return Settings(_env_file=None, **values)  # type: ignore[arg-type]
@@ -139,6 +140,6 @@ async def schema_engine(schema_database: str) -> AsyncIterator[AsyncEngine]:
     assert_test_database(schema_database)
     engine = create_async_engine(schema_database, poolclass=NullPool)
     async with engine.begin() as conn:
-        await conn.execute(text("TRUNCATE TABLE users, rate_counters"))
+        await conn.execute(text("TRUNCATE TABLE users, rate_counters CASCADE"))
     yield engine
     await engine.dispose()

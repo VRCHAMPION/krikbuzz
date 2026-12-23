@@ -64,6 +64,25 @@ class Settings(BaseSettings):
     # Proxies whose X-Forwarded-For header may be believed (IP addresses or CIDR ranges).
     trusted_proxies: Annotated[list[str], NoDecode] = []
     max_body_bytes: int = Field(default=16 * 1024, ge=1024)
+    # --- live match ---------------------------------------------------------------------------
+    live_enabled: bool = True  # initialise the demo stream and serve live data
+    simulator_enabled: bool = True  # this instance may compete for the automatic simulator lease
+    simulator_interval_ms: int = Field(default=2800, ge=500, le=2900)  # for a brand-new stream
+    simulator_seed: int = 2026  # root seed of a brand-new stream; fixed once the stream exists
+    lease_ttl_s: float = Field(default=10.0, gt=0.2, le=120)
+    lease_renew_s: float = Field(default=2.0, gt=0.05, le=60)
+    # Every instance polls PostgreSQL this often for deliveries it was not notified about.
+    tail_poll_ms: int = Field(default=300, ge=250, le=500)
+    ws_heartbeat_s: float = Field(default=5.0, gt=0.05, le=60)
+    ws_queue_size: int = Field(default=200, ge=2, le=5000)  # outbound frames per client
+    ws_pending_max: int = Field(default=1000, ge=2, le=50_000)  # live frames held during replay
+    ws_ring_size: int = Field(default=2048, ge=16, le=50_000)  # recent frames kept in memory
+    ws_send_timeout_s: float = Field(default=5.0, gt=0.01, le=60)
+    ws_max_inbound_bytes: int = Field(default=1024, ge=16)
+    replay_chunk: int = Field(default=500, ge=1, le=5000)
+    replay_concurrency: int = Field(default=4, ge=1, le=64)  # database-backed replays at once
+    history_concurrency: int = Field(default=2, ge=1, le=64)  # deep /balls reads at once
+
     # Readiness results are cached briefly so a public endpoint cannot hammer the database.
     ready_cache_s: float = Field(default=2.0, ge=0, le=30)
     ready_timeout_s: float = Field(default=2.0, gt=0, le=30)
