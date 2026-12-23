@@ -10,19 +10,35 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly data: unknown;
+  readonly retryAfterSeconds: number | null;
 
-  constructor(status: number, code: string, detail: string, data?: unknown) {
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    data?: unknown,
+    retryAfterSeconds: number | null = null,
+  ) {
     super(detail);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.data = data;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 
   /** True when no HTTP response was received at all (offline, refused, timed out). */
   get isNetworkError(): boolean {
     return this.status === 0;
   }
+}
+
+function parseRetryAfter(header: string | null): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const seconds = Number(trimmed);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
 
 const REQUEST_TIMEOUT_MS = 5000;
@@ -85,6 +101,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       code,
       errorBody.detail ?? `Request failed (${response.status})`,
       errorBody,
+      parseRetryAfter(response.headers.get('retry-after')),
     );
   }
   return (await response.json()) as T;

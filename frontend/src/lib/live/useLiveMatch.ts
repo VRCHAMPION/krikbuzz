@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ChatEvent } from '@/lib/api/chat';
 import { apiGet } from '@/lib/api/client';
 import { socketUrl } from '@/lib/config';
 import { applyBall, mergeSnapshot, type Ball, type LiveView, type Snapshot } from './liveState';
@@ -44,6 +45,7 @@ export interface LeaderboardUpdatedEvent {
 export interface LiveEventListeners {
   onOverSettled?: (event: OverSettledEvent) => void;
   onLeaderboardUpdated?: (event: LeaderboardUpdatedEvent) => void;
+  onChat?: (event: ChatEvent) => void;
   onReconnected?: () => void;
 }
 
@@ -159,6 +161,9 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
           return;
         case 'leaderboard_updated':
           listenersRef.current?.onLeaderboardUpdated?.(frame as unknown as LeaderboardUpdatedEvent);
+          return;
+        case 'chat':
+          listenersRef.current?.onChat?.(frame as unknown as ChatEvent);
           return;
         case 'heartbeat': {
           const current = viewRef.current;
