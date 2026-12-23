@@ -54,11 +54,15 @@ def _unauthorized(code: str, detail: str, error: str | None = None) -> AppError:
 
 
 async def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     tokens: Annotated[TokenService, Depends(get_token_service)],
-    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> AuthenticatedUser:
-    """The authenticated caller, or 401. Unknown and disabled accounts look like bad tokens."""
+    """The authenticated caller, or 401. Unknown and disabled accounts look like bad tokens.
+
+    Acquires and immediately releases its own short session so downstream handlers (rate
+    limiting, transactions) never deadlock by holding two pooled connections at once.
+    """
     if credentials is None:
         raise _unauthorized("AUTHENTICATION_REQUIRED", "Authentication required")
     try:
@@ -67,7 +71,9 @@ async def get_current_user(
         if exc.expired:
             raise _unauthorized("TOKEN_EXPIRED", "Token has expired", "invalid_token") from exc
         raise _unauthorized("TOKEN_INVALID", "Token is invalid", "invalid_token") from exc
-    row = await users.get_by_id(session, user_id)
+    factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    async with factory() as session:
+        row = await users.get_by_id(session, user_id)
     if row is None:
         raise _unauthorized("TOKEN_INVALID", "Token is invalid", "invalid_token")
     if not row.is_active:
