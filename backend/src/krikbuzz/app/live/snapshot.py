@@ -15,6 +15,7 @@ from krikbuzz.domain.cricket.stats import (
     player_name,
     team_stats,
 )
+from krikbuzz.domain.predictions import prediction_window
 
 
 def _line(state: MatchState, inn: InningsState, player_id: str | None) -> dict[str, Any] | None:
@@ -108,6 +109,8 @@ def build_snapshot(
     last_ball_at: datetime | None,
     state: MatchState,
     previous: dict[str, Any] | None,
+    gate_innings: int = 1,
+    gate_next_over: int = 1,
 ) -> dict[str, Any]:
     setup = state.setup
     inn = state.current_innings
@@ -189,6 +192,7 @@ def build_snapshot(
         },
         "scorecard": {"innings": [_innings_card(state, i) for i in state.innings]},
         "recent": recent_items,
+        "predictionWindow": prediction_window(gate_innings, gate_next_over),
         "result": result_payload(state),
         "previousResult": previous,
     }

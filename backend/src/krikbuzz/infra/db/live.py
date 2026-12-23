@@ -26,6 +26,8 @@ class StreamRow:
     root_seed: int
     last_seq: int
     cycle_id: int | None
+    innings: int
+    next_over_no: int
     interval_ms: int
     last_ball_at: datetime | None
     db_now: datetime
@@ -46,7 +48,8 @@ class CycleRow:
 
 
 _STREAM_COLUMNS = """
-    id, public_id, simulated, root_seed, last_seq, cycle_id, interval_ms, last_ball_at,
+    id, public_id, simulated, root_seed, last_seq, cycle_id, innings, next_over_no,
+    interval_ms, last_ball_at,
     clock_timestamp() AS db_now,
     EXTRACT(EPOCH FROM (clock_timestamp() - last_ball_at))::float8 AS age_s
 """
@@ -107,6 +110,17 @@ async def lock_stream(session: AsyncSession) -> StreamRow:
     row = (
         await session.execute(
             text(f"SELECT {_STREAM_COLUMNS} FROM match_streams WHERE id = :id FOR UPDATE"),  # noqa: S608
+            {"id": STREAM_ID},
+        )
+    ).one()
+    return _stream(row)
+
+
+async def lock_stream_shared(session: AsyncSession) -> StreamRow:
+    """Shared lock on the stream row (conflicts with FOR UPDATE used by tick and new_match)."""
+    row = (
+        await session.execute(
+            text(f"SELECT {_STREAM_COLUMNS} FROM match_streams WHERE id = :id FOR SHARE"),  # noqa: S608
             {"id": STREAM_ID},
         )
     ).one()
@@ -241,12 +255,16 @@ async def update_stream(
     last_seq: int,
     cycle_id: int,
     last_ball_at: datetime | None,
+    innings: int | None = None,
+    next_over_no: int | None = None,
     interval_ms: int | None = None,
 ) -> None:
     await session.execute(
         text(
             """
             UPDATE match_streams SET last_seq = :last_seq, cycle_id = :cycle_id,
+              innings = COALESCE(:innings, innings),
+              next_over_no = COALESCE(:next_over_no, next_over_no),
               last_ball_at = COALESCE(:last_ball_at, last_ball_at),
               interval_ms = COALESCE(:interval_ms, interval_ms), updated_at = now()
             WHERE id = :id
@@ -256,6 +274,8 @@ async def update_stream(
             "id": STREAM_ID,
             "last_seq": last_seq,
             "cycle_id": cycle_id,
+            "innings": innings,
+            "next_over_no": next_over_no,
             "last_ball_at": last_ball_at,
             "interval_ms": interval_ms,
         },
@@ -422,7 +442,7 @@ async def read_snapshot_rows(session: AsyncSession) -> SnapshotRows | None:
             text(
                 """
                 SELECT s.id, s.public_id, s.simulated, s.root_seed, s.last_seq, s.cycle_id,
-                  s.interval_ms, s.last_ball_at,
+                  s.innings, s.next_over_no, s.interval_ms, s.last_ball_at,
                   clock_timestamp() AS db_now,
                   EXTRACT(EPOCH FROM (clock_timestamp() - s.last_ball_at))::float8 AS age_s,
                   c.id AS c_id, c.cycle_no, c.status, c.first_seq, c.last_seq AS c_last_seq,
@@ -448,6 +468,8 @@ async def read_snapshot_rows(session: AsyncSession) -> SnapshotRows | None:
         row.root_seed,
         row.last_seq,
         row.c_id,
+        row.innings,
+        row.next_over_no,
         row.interval_ms,
         row.last_ball_at,
         row.db_now,

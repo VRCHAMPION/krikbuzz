@@ -16,7 +16,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from krikbuzz.api import ws
 from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
-from krikbuzz.api.http import auth, health, live
+from krikbuzz.api.http import auth, health, live, predictions
 from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from krikbuzz.app.auth.passwords import PasswordService
 from krikbuzz.app.auth.service import AuthService
@@ -24,6 +24,7 @@ from krikbuzz.app.auth.tokens import TokenService
 from krikbuzz.app.live.bus import RedisBus
 from krikbuzz.app.live.runtime import LiveRuntime, new_instance_id
 from krikbuzz.app.observability.logging import configure_logging
+from krikbuzz.app.predictions.service import PredictionService, void_on_abandon
 from krikbuzz.app.ratelimit import RateLimiter
 from krikbuzz.app.readiness import ReadinessProbe
 from krikbuzz.config import Settings, get_settings
@@ -57,6 +58,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.session_factory = session_factory
     limiter = RateLimiter(session_factory)
     app.state.limiter = limiter
+    app.state.predictions = PredictionService(session_factory, limiter)
     app.state.auth = AuthService(
         sessions=session_factory,
         passwords=passwords,
@@ -75,6 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             bus=RedisBus(redis, instance_id) if redis is not None else None,
             instance_id=instance_id,
         )
+        runtime.service.abandon_hooks.append(void_on_abandon)
         runtime.start()
     app.state.live = runtime
     log.info("startup", extra={"env": settings.app_env, "event_bus": settings.event_bus})
@@ -138,5 +141,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(live.router)
+    app.include_router(predictions.router)
     app.include_router(ws.router)
     return app

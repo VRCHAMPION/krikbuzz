@@ -27,10 +27,11 @@ from krikbuzz.app.live.snapshot import build_snapshot
 from krikbuzz.config import Settings
 from krikbuzz.domain.cricket.engine import start_match
 from krikbuzz.domain.cricket.errors import CricketError
-from krikbuzz.domain.cricket.events import OverCompleted
+from krikbuzz.domain.cricket.events import InningsCompleted, OverCompleted
 from krikbuzz.domain.cricket.generation import make_cycle_setup, simulate_step
 from krikbuzz.domain.cricket.models import MatchSetup
 from krikbuzz.domain.cricket.state import MatchState, MatchStatus
+from krikbuzz.domain.predictions import gate_from_innings
 from krikbuzz.infra.db import live
 from krikbuzz.infra.db.engine import session_scope
 
@@ -59,6 +60,7 @@ class TickResult:
     interval_s: float
     cycle_completed: bool
     created_at: datetime
+    outbox: list[tuple[int, str]] = field(default_factory=list)  # (outbox id, frame)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,17 +73,46 @@ class DeliveryContext:
     cycle_no: int
     innings: int
     over_no: int
+    ball_in_over: int
     over_completed: bool
+    over_runs: int | None
+    over_complete: bool | None  # False when an innings ended mid-over
     innings_ended: bool
+    innings_completed: int | None
     cycle_completed: bool
     payload: dict[str, Any]
     mode: str  # "auto" or "manual"
+    outbox: list[tuple[int, str]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class AbandonContext:
+    """Passed to abandon hooks inside the `new_match` transaction (before commit)."""
+
+    tx: AsyncSession
+    cycle_id: int
+    cycle_no: int
+    reason: str
+    outbox: list[tuple[int, str]] = field(default_factory=list)
 
 
 DeliveryHook = Callable[[DeliveryContext], Awaitable[None]]
-# Extension points. Phase 07 settles predictions in the delivery transaction; Phase 09
-# already finds its work through the `ball_commentary` rows written with every delivery;
-# Phase 13 queues wicket notifications.
+AbandonHook = Callable[[AbandonContext], Awaitable[None]]
+# Extension points. Phase 07A voids pending predictions on cycle abandon; Phase 07B settles
+# predictions in the delivery transaction and emits outbox frames post-commit; Phase 09 finds
+# its work through the `ball_commentary` rows written with every delivery; Phase 13 queues
+# wicket notifications.
+
+
+def prediction_gate(state: MatchState) -> tuple[int, int]:
+    """Authoritative `(innings, next_over_no)` derived directly from the committed MatchState."""
+    inn = state.current_innings
+    return gate_from_innings(
+        innings_no=inn.number,
+        over_no=inn.over_no,
+        over_attempts=inn.over_attempts,
+        ended=inn.ended,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +134,7 @@ class LiveService:
         self._settings = settings
         self.instance_id = instance_id
         self.delivery_hooks: list[DeliveryHook] = []
+        self.abandon_hooks: list[AbandonHook] = []
         # (cycle_id, last_seq, state): saves decoding the stored state on every tick. It is only
         # trusted when it matches the locked stream row exactly, so another writer can never
         # leave it stale.
@@ -119,11 +151,17 @@ class LiveService:
             )
             stream = await live.lock_stream(session)
             if stream.cycle_id is None:
-                cycle_id, _ = await self._start_cycle(
+                cycle_id, initial_state = await self._start_cycle(
                     session, stream.root_seed, 1, stream.last_seq + 1
                 )
+                gate_innings, gate_next_over = prediction_gate(initial_state)
                 await live.update_stream(
-                    session, last_seq=stream.last_seq, cycle_id=cycle_id, last_ball_at=None
+                    session,
+                    last_seq=stream.last_seq,
+                    cycle_id=cycle_id,
+                    last_ball_at=None,
+                    innings=gate_innings,
+                    next_over_no=gate_next_over,
                 )
                 log.info("demo_stream_created")
 
@@ -224,6 +262,9 @@ class LiveService:
                 payload_text,
             )
             completed = new_state.status is MatchStatus.COMPLETED
+            over_event = next((e for e in step.events if isinstance(e, OverCompleted)), None)
+            innings_event = next((e for e in step.events if isinstance(e, InningsCompleted)), None)
+            hook_outbox: list[tuple[int, str]] = []
             context = DeliveryContext(
                 tx=session,
                 seq=seq,
@@ -231,11 +272,16 @@ class LiveService:
                 cycle_no=cycle_no,
                 innings=delivery.innings,
                 over_no=delivery.over_no,
-                over_completed=any(isinstance(e, OverCompleted) for e in step.events),
+                ball_in_over=delivery.ball_in_over,
+                over_completed=over_event is not None,
+                over_runs=over_event.runs if over_event is not None else None,
+                over_complete=over_event.complete if over_event is not None else None,
                 innings_ended=delivery.innings_end is not None,
+                innings_completed=innings_event.innings if innings_event is not None else None,
                 cycle_completed=completed,
                 payload=payload,
                 mode=mode,
+                outbox=hook_outbox,
             )
             for hook in self.delivery_hooks:
                 await hook(context)
@@ -256,8 +302,14 @@ class LiveService:
                 )
             else:
                 await live.save_cycle_state(session, stream.cycle_id, encode_state(new_state))
+            gate_innings, gate_next_over = prediction_gate(next_state)
             await live.update_stream(
-                session, last_seq=seq, cycle_id=next_cycle_id, last_ball_at=stream.db_now
+                session,
+                last_seq=seq,
+                cycle_id=next_cycle_id,
+                last_ball_at=stream.db_now,
+                innings=gate_innings,
+                next_over_no=gate_next_over,
             )
             if mode == "manual":
                 await live.record_ops_event(
@@ -272,6 +324,7 @@ class LiveService:
             interval_s=stream.interval_ms / 1000,
             cycle_completed=completed,
             created_at=stream.db_now,
+            outbox=hook_outbox,
         )
 
     # --- administrative changes (same row lock) ---------------------------------------------
@@ -289,11 +342,27 @@ class LiveService:
             await live.finish_cycle(
                 session, stream.cycle_id, status="abandoned", last_seq=last, result=None
             )
-            next_id, _ = await self._start_cycle(
+            hook_outbox: list[tuple[int, str]] = []
+            abandon_ctx = AbandonContext(
+                tx=session,
+                cycle_id=stream.cycle_id,
+                cycle_no=cycle.cycle_no,
+                reason=reason,
+                outbox=hook_outbox,
+            )
+            for abandon_hook in self.abandon_hooks:
+                await abandon_hook(abandon_ctx)
+            next_id, next_state = await self._start_cycle(
                 session, stream.root_seed, cycle.cycle_no + 1, stream.last_seq + 1
             )
+            gate_innings, gate_next_over = prediction_gate(next_state)
             await live.update_stream(
-                session, last_seq=stream.last_seq, cycle_id=next_id, last_ball_at=None
+                session,
+                last_seq=stream.last_seq,
+                cycle_id=next_id,
+                last_ball_at=None,
+                innings=gate_innings,
+                next_over_no=gate_next_over,
             )
             frames = [
                 control_frame(
@@ -313,7 +382,10 @@ class LiveService:
                     result=None,
                 ),
             ]
-            outbox = [(await live.insert_outbox(session, "match_transition", f), f) for f in frames]
+            outbox = [
+                *hook_outbox,
+                *[(await live.insert_outbox(session, "match_transition", f), f) for f in frames],
+            ]
             await live.record_ops_event(
                 session,
                 "new_match" if reason == "admin" else f"cycle_abandoned_{reason}",
@@ -396,6 +468,8 @@ class LiveService:
             last_ball_at=stream.last_ball_at,
             state=state,
             previous=rows.previous_result,
+            gate_innings=stream.innings,
+            gate_next_over=stream.next_over_no,
         )
 
     async def freshness(self) -> dict[str, Any]:
