@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from krikbuzz.errors import AppError
 from krikbuzz.main import create_app
-from tests.conftest import make_settings
+from tests.conftest import TEST_JWT_SECRET, make_settings
 
 
 class FakeProbe:
@@ -149,9 +149,7 @@ async def test_cors_allows_only_configured_origins() -> None:
 
 
 async def test_docs_are_disabled_in_production() -> None:
-    async with client_for(
-        build_app(app_env="production", jwt_secret="Prod-Secret-9fK2xQ7LmZ4vB8nR1tYw6HdC3sJ5aE0u")
-    ) as client:
+    async with client_for(build_app(app_env="production", jwt_secret=TEST_JWT_SECRET)) as client:
         assert (await client.get("/api/openapi.json")).status_code == 404
     async with client_for(build_app()) as client:
         assert (await client.get("/api/openapi.json")).status_code == 200

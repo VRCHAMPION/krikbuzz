@@ -1,5 +1,6 @@
 """Helpers for the authentication tests: a running app on the migrated test database."""
 
+import secrets
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,7 +19,7 @@ from krikbuzz.app.auth.service import AuthenticatedUser
 from krikbuzz.main import create_app
 from tests.conftest import TEST_JWT_SECRET, make_settings
 
-PASSWORD = "correct horse battery staple"
+PASSWORD = f"test-{secrets.token_urlsafe(12)}"
 FAST_HASHING = {
     "argon2_memory_cost_kib": 8192,
     "argon2_time_cost": 1,

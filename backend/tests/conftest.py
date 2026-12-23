@@ -3,6 +3,7 @@
 import asyncio
 import os
 import re
+import secrets
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -19,9 +20,9 @@ from krikbuzz.config import Settings
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_TEST_DATABASE_URL = (
-    "postgresql+asyncpg://krikbuzz:krikbuzz_dev@127.0.0.1:5433/krikbuzz_test"  # local dev default
+    "postgresql+asyncpg://krikbuzz@127.0.0.1:5433/krikbuzz_test"  # password supplied via env
 )
-TEST_JWT_SECRET = "test-only-secret-0123456789-abcdefghijklmnopqrstuvwxyz"
+TEST_JWT_SECRET = secrets.token_urlsafe(48)
 _SAFE_TEST_DB = re.compile(r"^[a-z0-9_]+_test$")
 
 

@@ -1,3 +1,5 @@
+import secrets
+
 import pytest
 from pydantic import ValidationError
 
@@ -55,6 +57,6 @@ def test_cors_wildcard_is_rejected() -> None:
 def test_environment_variables_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", URL)
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("JWT_SECRET", "Env-Test-Key-7pQ2mX9vL4nB8tR1yW6hD3sJ5aE0uK")
+    monkeypatch.setenv("JWT_SECRET", secrets.token_urlsafe(48))
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     assert settings.is_production
