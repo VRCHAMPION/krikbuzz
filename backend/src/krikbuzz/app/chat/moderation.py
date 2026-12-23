@@ -27,6 +27,7 @@ from krikbuzz.infra.llm.base import (
     LLMTimeout,
     LLMUnavailable,
 )
+from krikbuzz.infra.llm.registry import LLMRouter
 
 log = logging.getLogger(__name__)
 
@@ -131,11 +132,13 @@ class ModerationService:
         self,
         provider: LLMProvider | None,
         *,
+        router: LLMRouter | None = None,
         timeout_s: float = 4.0,
         max_tokens: int = 64,
         max_retries: int = 1,
     ) -> None:
         self._provider = provider
+        self._router = router
         self._timeout_s = max(0.2, timeout_s)
         self._max_tokens = max_tokens
         self._max_retries = max(0, min(max_retries, 1))
@@ -145,6 +148,8 @@ class ModerationService:
 
     @property
     def configured(self) -> bool:
+        if self._router is not None:
+            return self._router.is_configured("moderation")
         return self._provider is not None
 
     def _record_failure(self, *, timed_out: bool) -> None:
@@ -182,7 +187,7 @@ class ModerationService:
                 confidence=1.0,
             )
 
-        if self._provider is None:
+        if self._router is None and self._provider is None:
             self._record_failure(timed_out=False)
             log.warning(
                 "moderation_unavailable",
@@ -190,6 +195,10 @@ class ModerationService:
             )
             raise ModerationUnavailable("Moderation provider is not configured")
 
+        if self._router is not None:
+            return await self._moderate_via_router(text)
+
+        assert self._provider is not None
         deadline = time.monotonic() + self._timeout_s
         payload = json.dumps({"message": text}, ensure_ascii=False)
         last_error = "unknown"
@@ -264,6 +273,55 @@ class ModerationService:
 
         raise ModerationUnavailable(last_error)
 
+    async def _moderate_via_router(self, text: str) -> ModerationDecision:
+        assert self._router is not None
+        payload = json.dumps({"message": text}, ensure_ascii=False)
+        try:
+            resp = await self._router.generate_json(
+                "moderation",
+                system_prompt=MODERATION_SYSTEM_PROMPT,
+                user_payload=payload,
+                schema=MODERATION_JSON_SCHEMA,
+                schema_name="chat_moderation",
+                max_tokens=self._max_tokens,
+                temperature=0.0,
+                timeout_s=self._timeout_s,
+                max_retries=self._max_retries,
+            )
+            parsed = ModerationOutput.model_validate(resp.data)
+            allowed = parsed.decision == "allow"
+            log.info(
+                "moderation_decision",
+                extra={
+                    "outcome": parsed.decision,
+                    "category": parsed.category,
+                    "provider": resp.provider,
+                    "latency_ms": resp.latency_ms,
+                },
+            )
+            return ModerationDecision(
+                allowed=allowed,
+                category=parsed.category,
+                provider=resp.provider,
+                latency_ms=resp.latency_ms,
+                confidence=parsed.confidence,
+            )
+        except LLMTimeout as exc:
+            self._record_failure(timed_out=True)
+            raise ModerationUnavailable(type(exc).__name__) from exc
+        except (
+            LLMConfigError,
+            LLMSaturated,
+            LLMRateLimited,
+            LLMUnavailable,
+            LLMMalformedResponse,
+            ValidationError,
+        ) as exc:
+            self._record_failure(timed_out=False)
+            raise ModerationUnavailable(type(exc).__name__) from exc
+
     async def aclose(self) -> None:
+        if self._router is not None:
+            return
         if self._provider is not None:
             await self._provider.aclose()

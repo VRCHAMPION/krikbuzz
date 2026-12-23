@@ -1,8 +1,8 @@
 """OpenAI-compatible Chat Completions adapter using strict JSON Schema structured outputs.
 
-Works with OpenAI, Groq, Gemini OpenAI-compatible endpoints, OpenRouter, or self-hosted
-vLLM/LiteLLM servers without vendor SDK lock-in. Uses bounded concurrency and timeouts, and
-never logs API keys, headers, or submitted user text.
+Works with OpenAI, Groq, Gemini OpenAI-compatible endpoints, OpenRouter, Cloudflare Workers AI,
+or self-hosted vLLM/LiteLLM servers without vendor SDK lock-in. Uses bounded concurrency and
+strict deadlines, parses `Retry-After`, and never logs API keys, headers, or user text.
 """
 
 import asyncio
@@ -21,6 +21,17 @@ from krikbuzz.infra.llm.base import (
     LLMTimeout,
     LLMUnavailable,
 )
+
+
+def _parse_retry_after(header: str | None) -> float | None:
+    if not header:
+        return None
+    stripped = header.strip()
+    try:
+        value = float(stripped)
+    except ValueError:
+        return None
+    return value if value > 0 else None
 
 
 class OpenAICompatibleProvider:
@@ -42,7 +53,8 @@ class OpenAICompatibleProvider:
             raise LLMConfigError("AI_MODEL is required for openai_compatible provider")
         self._api_key = api_key
         self.model = model.strip()
-        self._endpoint = f"{base_url.rstrip('/')}/chat/completions"
+        self.base_url = base_url.rstrip("/")
+        self._endpoint = f"{self.base_url}/chat/completions"
         self._semaphore = asyncio.Semaphore(max(1, max_concurrency))
         self._acquire_timeout_s = max(0.05, acquire_timeout_s)
         self._client = httpx.AsyncClient(
@@ -108,9 +120,14 @@ class OpenAICompatibleProvider:
 
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             if response.status_code == 429:
-                raise LLMRateLimited("LLM rate limited")
-            if response.status_code in (401, 403):
-                raise LLMConfigError("LLM credentials rejected")
+                retry_after = _parse_retry_after(response.headers.get("retry-after"))
+                raise LLMRateLimited("LLM rate limited", retry_after_s=retry_after)
+            if response.status_code == 401:
+                raise LLMConfigError("LLM authentication failed (401)")
+            if response.status_code == 403:
+                raise LLMConfigError("LLM permission denied (403)")
+            if response.status_code == 404:
+                raise LLMConfigError("LLM model or endpoint not found (404)")
             if response.status_code >= 500:
                 raise LLMUnavailable(f"LLM upstream error ({response.status_code})")
             if response.status_code >= 400:
@@ -149,8 +166,8 @@ class OpenAICompatibleProvider:
                 provider=self.name,
                 model=str(envelope.get("model") or self.model),
                 latency_ms=elapsed_ms,
-                input_tokens=in_tok if isinstance(in_tok, int) else None,
-                output_tokens=out_tok if isinstance(out_tok, int) else None,
+                input_tokens=in_tok if isinstance(in_tok, int) and in_tok >= 0 else None,
+                output_tokens=out_tok if isinstance(out_tok, int) and out_tok >= 0 else None,
             )
         finally:
             self._semaphore.release()

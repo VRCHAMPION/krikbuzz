@@ -192,12 +192,15 @@ async def admin_status(
     request: Request, live: LiveDep, _: Annotated[AuthenticatedUser, Depends(require_admin)]
 ) -> JSONResponse:
     moderation = getattr(request.app.state, "moderation", None)
+    llm_router = getattr(request.app.state, "llm_router", None)
     body: dict[str, Any] = {"simulator": await _simulator_view(live), "instance": live.metrics()}
     if moderation is not None:
         body["moderation"] = {
             "configured": moderation.configured,
             **moderation.recent_failures(),
         }
+    if llm_router is not None:
+        body["ai"] = llm_router.status_snapshot()
     return JSONResponse(body)
 
 

@@ -36,30 +36,11 @@ from krikbuzz.app.ratelimit import RateLimiter
 from krikbuzz.app.readiness import ReadinessProbe
 from krikbuzz.config import Settings, get_settings
 from krikbuzz.infra.db.engine import create_engine, create_session_factory
-from krikbuzz.infra.llm.base import LLMProvider
-from krikbuzz.infra.llm.openai_compat import OpenAICompatibleProvider
+from krikbuzz.infra.llm.registry import LLMRouter, build_llm_router
 from krikbuzz.infra.redis.client import create_redis
 
 log = logging.getLogger(__name__)
 _CHAT_PATH_RE = re.compile(r"^/api/matches/[^/]+/chat/?$")
-
-
-def _build_llm_provider(settings: Settings) -> LLMProvider | None:
-    if settings.ai_provider != "openai_compatible":
-        return None
-    api_key = settings.ai_api_key.get_secret_value() if settings.ai_api_key is not None else ""
-    if not api_key.strip() or not settings.ai_model.strip():
-        log.warning(
-            "ai_provider_incomplete",
-            extra={"provider": settings.ai_provider, "has_model": bool(settings.ai_model.strip())},
-        )
-        return None
-    return OpenAICompatibleProvider(
-        api_key=api_key,
-        model=settings.ai_model,
-        base_url=settings.ai_base_url,
-        max_concurrency=settings.ai_max_concurrency,
-    )
 
 
 @asynccontextmanager
@@ -87,13 +68,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     limiter = RateLimiter(session_factory)
     app.state.limiter = limiter
     app.state.predictions = PredictionService(session_factory, limiter)
-    # Reuse a pre-injected moderation service if a test supplied one via app.state.
+    # Reuse a pre-injected router/moderation service if a test supplied one via app.state.
+    llm_router: LLMRouter | None = getattr(app.state, "llm_router", None)
+    owns_router = llm_router is None
+    if llm_router is None:
+        llm_router = build_llm_router(settings)
+        app.state.llm_router = llm_router
     moderation: ModerationService | None = getattr(app.state, "moderation", None)
-    owns_moderation = moderation is None
     if moderation is None:
-        provider = _build_llm_provider(settings)
         moderation = ModerationService(
-            provider,
+            llm_router.provider_for("moderation"),
+            router=llm_router,
             timeout_s=settings.ai_timeout_s,
             max_tokens=settings.ai_moderation_max_tokens,
         )
@@ -135,8 +120,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         probe.draining = True  # readiness turns 503 first so proxies stop routing here
         if runtime is not None:
             await runtime.stop()  # release the simulator lease, close sockets with 1012
-        if owns_moderation and moderation is not None:
-            await moderation.aclose()
+        if owns_router and llm_router is not None:
+            await llm_router.aclose()
         if redis is not None:
             await redis.aclose()
         passwords.close()
