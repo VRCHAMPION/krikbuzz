@@ -1,0 +1,4028 @@
+[
+  {
+    "matchId": "demo",
+    "seq": 1,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 6,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 6,
+    "boundary": 6,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 6,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 2,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 2,
+    "legalBallsInOver": 1,
+    "label": "0.2 Wd",
+    "isLegal": false,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "wide",
+      "runs": 1
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 7,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 7,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 3,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 3,
+    "legalBallsInOver": 2,
+    "label": "0.2",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 4,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 4,
+    "boundary": 4,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 11,
+      "wickets": 0,
+      "legalBalls": 2,
+      "overs": "0.2"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 10,
+        "balls": 2
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 2,
+      "runs": 11,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 4,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 4,
+    "legalBallsInOver": 3,
+    "label": "0.3",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 11,
+      "wickets": 0,
+      "legalBalls": 3,
+      "overs": "0.3"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 10,
+        "balls": 3
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 3,
+      "runs": 11,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 5,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 5,
+    "legalBallsInOver": 4,
+    "label": "0.4",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 2,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 2,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 13,
+      "wickets": 0,
+      "legalBalls": 4,
+      "overs": "0.4"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 12,
+        "balls": 4
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 4,
+      "runs": 13,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 6,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 6,
+    "legalBallsInOver": 5,
+    "label": "0.5",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 13,
+      "wickets": 0,
+      "legalBalls": 5,
+      "overs": "0.5"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 12,
+        "balls": 5
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 5,
+      "runs": 13,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 7,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 7,
+    "legalBallsInOver": 6,
+    "label": "0.6",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 14,
+      "wickets": 0,
+      "legalBalls": 6,
+      "overs": "1.0"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 13,
+        "balls": 6
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 6,
+      "runs": 14,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 8,
+    "cycle": 1,
+    "innings": 1,
+    "over": 2,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "1.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 14,
+      "wickets": 0,
+      "legalBalls": 7,
+      "overs": "1.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 13,
+        "balls": 7
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 1,
+      "runs": 0,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 3
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 9,
+    "cycle": 1,
+    "innings": 1,
+    "over": 2,
+    "ballInOver": 2,
+    "legalBallsInOver": 2,
+    "label": "1.2",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 2,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 2,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 16,
+      "wickets": 0,
+      "legalBalls": 8,
+      "overs": "1.2"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 15,
+        "balls": 8
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 2,
+      "runs": 2,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 3
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 10,
+    "cycle": 1,
+    "innings": 1,
+    "over": 2,
+    "ballInOver": 3,
+    "legalBallsInOver": 3,
+    "label": "1.3",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 17,
+      "wickets": 0,
+      "legalBalls": 9,
+      "overs": "1.3"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      },
+      "nonStriker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 16,
+        "balls": 9
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 3,
+      "runs": 3,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 3
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 11,
+    "cycle": 1,
+    "innings": 1,
+    "over": 2,
+    "ballInOver": 4,
+    "legalBallsInOver": 4,
+    "label": "1.4",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "nonStriker": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 17,
+      "wickets": 0,
+      "legalBalls": 10,
+      "overs": "1.4"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 16,
+        "balls": 9
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 4,
+      "runs": 3,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 3
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 12,
+    "cycle": 1,
+    "innings": 1,
+    "over": 2,
+    "ballInOver": 5,
+    "legalBallsInOver": 5,
+    "label": "1.5",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "nonStriker": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 17,
+      "wickets": 0,
+      "legalBalls": 11,
+      "overs": "1.5"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 2
+      },
+      "nonStriker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 16,
+        "balls": 9
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 5,
+      "runs": 3,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 3
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 13,
+    "cycle": 1,
+    "innings": 1,
+    "over": 2,
+    "ballInOver": 6,
+    "legalBallsInOver": 6,
+    "label": "1.6",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "nonStriker": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 17,
+      "wickets": 0,
+      "legalBalls": 12,
+      "overs": "2.0"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 16,
+        "balls": 9
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 3
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 6,
+      "runs": 3,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 3
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 14,
+    "cycle": 1,
+    "innings": 1,
+    "over": 3,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "2.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-06",
+      "name": "Charlie Radcliffe"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": {
+      "kind": "caught",
+      "playerOut": {
+        "id": "mon-01",
+        "name": "Aarav Khanna"
+      },
+      "bowler": {
+        "id": "tha-06",
+        "name": "Charlie Radcliffe"
+      },
+      "fielder": {
+        "id": "tha-03",
+        "name": "Edward Pemberley"
+      },
+      "text": "c Edward Pemberley b Charlie Radcliffe"
+    },
+    "scoreAfter": {
+      "runs": 17,
+      "wickets": 1,
+      "legalBalls": 13,
+      "overs": "2.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 0,
+        "balls": 0
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 3
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-06",
+      "legalBalls": 1,
+      "runs": 0,
+      "wickets": 1
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 4
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 15,
+    "cycle": 1,
+    "innings": 1,
+    "over": 3,
+    "ballInOver": 2,
+    "legalBallsInOver": 2,
+    "label": "2.2",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-06",
+      "name": "Charlie Radcliffe"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 18,
+      "wickets": 1,
+      "legalBalls": 14,
+      "overs": "2.2"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 3
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 1,
+        "balls": 1
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-06",
+      "legalBalls": 2,
+      "runs": 1,
+      "wickets": 1
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 4
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 16,
+    "cycle": 1,
+    "innings": 1,
+    "over": 3,
+    "ballInOver": 3,
+    "legalBallsInOver": 3,
+    "label": "2.3",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-06",
+      "name": "Charlie Radcliffe"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 19,
+      "wickets": 1,
+      "legalBalls": 15,
+      "overs": "2.3"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 1,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 1,
+        "balls": 4
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-06",
+      "legalBalls": 3,
+      "runs": 2,
+      "wickets": 1
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 4
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 17,
+    "cycle": 1,
+    "innings": 1,
+    "over": 3,
+    "ballInOver": 4,
+    "legalBallsInOver": 4,
+    "label": "2.4",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-06",
+      "name": "Charlie Radcliffe"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 20,
+      "wickets": 1,
+      "legalBalls": 16,
+      "overs": "2.4"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 1,
+        "balls": 4
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-06",
+      "legalBalls": 4,
+      "runs": 3,
+      "wickets": 1
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 4
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 18,
+    "cycle": 1,
+    "innings": 1,
+    "over": 3,
+    "ballInOver": 5,
+    "legalBallsInOver": 5,
+    "label": "2.5",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-06",
+      "name": "Charlie Radcliffe"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": {
+      "kind": "bowled",
+      "playerOut": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh"
+      },
+      "bowler": {
+        "id": "tha-06",
+        "name": "Charlie Radcliffe"
+      },
+      "fielder": null,
+      "text": "b Charlie Radcliffe"
+    },
+    "scoreAfter": {
+      "runs": 20,
+      "wickets": 2,
+      "legalBalls": 17,
+      "overs": "2.5"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 0,
+        "balls": 0
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-06",
+      "legalBalls": 5,
+      "runs": 3,
+      "wickets": 2
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 4
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 19,
+    "cycle": 1,
+    "innings": 1,
+    "over": 3,
+    "ballInOver": 6,
+    "legalBallsInOver": 6,
+    "label": "2.6",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-06",
+      "name": "Charlie Radcliffe"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 21,
+      "wickets": 2,
+      "legalBalls": 18,
+      "overs": "3.0"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 1,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-06",
+      "legalBalls": 6,
+      "runs": 4,
+      "wickets": 2
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 4
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 20,
+    "cycle": 1,
+    "innings": 1,
+    "over": 4,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "3.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 21,
+      "wickets": 2,
+      "legalBalls": 19,
+      "overs": "3.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 1,
+        "balls": 2
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 1,
+      "runs": 0,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 5
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 21,
+    "cycle": 1,
+    "innings": 1,
+    "over": 4,
+    "ballInOver": 2,
+    "legalBallsInOver": 2,
+    "label": "3.2",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 4,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 4,
+    "boundary": 4,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 25,
+      "wickets": 2,
+      "legalBalls": 20,
+      "overs": "3.2"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 5,
+        "balls": 3
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 2,
+      "runs": 4,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 5
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 22,
+    "cycle": 1,
+    "innings": 1,
+    "over": 4,
+    "ballInOver": 3,
+    "legalBallsInOver": 3,
+    "label": "3.3",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 25,
+      "wickets": 2,
+      "legalBalls": 21,
+      "overs": "3.3"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 5,
+        "balls": 4
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 3,
+      "runs": 4,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 5
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 23,
+    "cycle": 1,
+    "innings": 1,
+    "over": 4,
+    "ballInOver": 4,
+    "legalBallsInOver": 4,
+    "label": "3.4",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 25,
+      "wickets": 2,
+      "legalBalls": 22,
+      "overs": "3.4"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 5,
+        "balls": 5
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 4,
+      "runs": 4,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 5
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 24,
+    "cycle": 1,
+    "innings": 1,
+    "over": 4,
+    "ballInOver": 5,
+    "legalBallsInOver": 5,
+    "label": "3.5",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 25,
+      "wickets": 2,
+      "legalBalls": 23,
+      "overs": "3.5"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 5,
+        "balls": 6
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 5,
+      "runs": 4,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 5
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 25,
+    "cycle": 1,
+    "innings": 1,
+    "over": 4,
+    "ballInOver": 6,
+    "legalBallsInOver": 6,
+    "label": "3.6",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 3,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 3,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 28,
+      "wickets": 2,
+      "legalBalls": 24,
+      "overs": "4.0"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 8,
+        "balls": 7
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 6,
+      "runs": 7,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 5
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 26,
+    "cycle": 1,
+    "innings": 1,
+    "over": 5,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "4.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-10",
+      "name": "Alfie Cranmer"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 29,
+      "wickets": 2,
+      "legalBalls": 25,
+      "overs": "4.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 2,
+        "balls": 2
+      },
+      "nonStriker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 9,
+        "balls": 8
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-10",
+      "legalBalls": 1,
+      "runs": 1,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 6
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 27,
+    "cycle": 1,
+    "innings": 1,
+    "over": 5,
+    "ballInOver": 2,
+    "legalBallsInOver": 2,
+    "label": "4.2",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "bowler": {
+      "id": "tha-10",
+      "name": "Alfie Cranmer"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 30,
+      "wickets": 2,
+      "legalBalls": 26,
+      "overs": "4.2"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 9,
+        "balls": 8
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 3,
+        "balls": 3
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-10",
+      "legalBalls": 2,
+      "runs": 2,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 6
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 28,
+    "cycle": 1,
+    "innings": 1,
+    "over": 5,
+    "ballInOver": 3,
+    "legalBallsInOver": 3,
+    "label": "4.3",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-10",
+      "name": "Alfie Cranmer"
+    },
+    "runsOffBat": 6,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 6,
+    "boundary": 6,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 36,
+      "wickets": 2,
+      "legalBalls": 27,
+      "overs": "4.3"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 15,
+        "balls": 9
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 3,
+        "balls": 3
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-10",
+      "legalBalls": 3,
+      "runs": 8,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 6
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 29,
+    "cycle": 1,
+    "innings": 1,
+    "over": 5,
+    "ballInOver": 4,
+    "legalBallsInOver": 4,
+    "label": "4.4",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-10",
+      "name": "Alfie Cranmer"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 36,
+      "wickets": 2,
+      "legalBalls": 28,
+      "overs": "4.4"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 15,
+        "balls": 10
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 3,
+        "balls": 3
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-10",
+      "legalBalls": 4,
+      "runs": 8,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 6
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 30,
+    "cycle": 1,
+    "innings": 1,
+    "over": 5,
+    "ballInOver": 5,
+    "legalBallsInOver": 5,
+    "label": "4.5",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-10",
+      "name": "Alfie Cranmer"
+    },
+    "runsOffBat": 4,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 4,
+    "boundary": 4,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 40,
+      "wickets": 2,
+      "legalBalls": 29,
+      "overs": "4.5"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 19,
+        "balls": 11
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 3,
+        "balls": 3
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-10",
+      "legalBalls": 5,
+      "runs": 12,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 6
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 31,
+    "cycle": 1,
+    "innings": 1,
+    "over": 5,
+    "ballInOver": 6,
+    "legalBallsInOver": 6,
+    "label": "4.6",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-10",
+      "name": "Alfie Cranmer"
+    },
+    "runsOffBat": 3,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 3,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 43,
+      "wickets": 2,
+      "legalBalls": 30,
+      "overs": "5.0"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 22,
+        "balls": 12
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 3,
+        "balls": 3
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-10",
+      "legalBalls": 6,
+      "runs": 15,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 6
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 32,
+    "cycle": 1,
+    "innings": 1,
+    "over": 6,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "5.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "bye",
+      "runs": 1
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 44,
+      "wickets": 2,
+      "legalBalls": 31,
+      "overs": "5.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 3,
+        "balls": 3
+      },
+      "nonStriker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 22,
+        "balls": 13
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 7,
+      "runs": 3,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 7
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 33,
+    "cycle": 1,
+    "innings": 1,
+    "over": 6,
+    "ballInOver": 2,
+    "legalBallsInOver": 2,
+    "label": "5.2",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 4,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 4,
+    "boundary": 4,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 48,
+      "wickets": 2,
+      "legalBalls": 32,
+      "overs": "5.2"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 7,
+        "balls": 4
+      },
+      "nonStriker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 22,
+        "balls": 13
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 8,
+      "runs": 7,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 7
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 34,
+    "cycle": 1,
+    "innings": 1,
+    "over": 6,
+    "ballInOver": 3,
+    "legalBallsInOver": 3,
+    "label": "5.3",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 48,
+      "wickets": 2,
+      "legalBalls": 33,
+      "overs": "5.3"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 7,
+        "balls": 5
+      },
+      "nonStriker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 22,
+        "balls": 13
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 9,
+      "runs": 7,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 7
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 35,
+    "cycle": 1,
+    "innings": 1,
+    "over": 6,
+    "ballInOver": 4,
+    "legalBallsInOver": 4,
+    "label": "5.4",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 49,
+      "wickets": 2,
+      "legalBalls": 34,
+      "overs": "5.4"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 22,
+        "balls": 13
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 8,
+        "balls": 6
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 10,
+      "runs": 8,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 7
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 36,
+    "cycle": 1,
+    "innings": 1,
+    "over": 6,
+    "ballInOver": 5,
+    "legalBallsInOver": 5,
+    "label": "5.5",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 50,
+      "wickets": 2,
+      "legalBalls": 35,
+      "overs": "5.5"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 8,
+        "balls": 6
+      },
+      "nonStriker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 23,
+        "balls": 14
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 11,
+      "runs": 9,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 7
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 37,
+    "cycle": 1,
+    "innings": 1,
+    "over": 6,
+    "ballInOver": 6,
+    "legalBallsInOver": 6,
+    "label": "5.6",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "bowler": {
+      "id": "tha-09",
+      "name": "Sam Wetherby"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 51,
+      "wickets": 2,
+      "legalBalls": 36,
+      "overs": "6.0"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 9,
+        "balls": 7
+      },
+      "nonStriker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 23,
+        "balls": 14
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-09",
+      "legalBalls": 12,
+      "runs": 10,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 7
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 38,
+    "cycle": 1,
+    "innings": 1,
+    "over": 7,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "6.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 52,
+      "wickets": 2,
+      "legalBalls": 37,
+      "overs": "6.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 23,
+        "balls": 14
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 10,
+        "balls": 8
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 7,
+      "runs": 8,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 8
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 39,
+    "cycle": 1,
+    "innings": 1,
+    "over": 7,
+    "ballInOver": 2,
+    "legalBallsInOver": 2,
+    "label": "6.2",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 2,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 2,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 54,
+      "wickets": 2,
+      "legalBalls": 38,
+      "overs": "6.2"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 25,
+        "balls": 15
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 10,
+        "balls": 8
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 8,
+      "runs": 10,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 8
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 40,
+    "cycle": 1,
+    "innings": 1,
+    "over": 7,
+    "ballInOver": 3,
+    "legalBallsInOver": 3,
+    "label": "6.3",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 55,
+      "wickets": 2,
+      "legalBalls": 39,
+      "overs": "6.3"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 10,
+        "balls": 8
+      },
+      "nonStriker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 26,
+        "balls": 16
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 9,
+      "runs": 11,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 8
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 41,
+    "cycle": 1,
+    "innings": 1,
+    "over": 7,
+    "ballInOver": 4,
+    "legalBallsInOver": 4,
+    "label": "6.4",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 55,
+      "wickets": 2,
+      "legalBalls": 40,
+      "overs": "6.4"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 10,
+        "balls": 9
+      },
+      "nonStriker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 26,
+        "balls": 16
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 10,
+      "runs": 11,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 8
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 42,
+    "cycle": 1,
+    "innings": 1,
+    "over": 7,
+    "ballInOver": 5,
+    "legalBallsInOver": 5,
+    "label": "6.5",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "nonStriker": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 56,
+      "wickets": 2,
+      "legalBalls": 41,
+      "overs": "6.5"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 26,
+        "balls": 16
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 11,
+        "balls": 10
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 11,
+      "runs": 12,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 8
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 43,
+    "cycle": 1,
+    "innings": 1,
+    "over": 7,
+    "ballInOver": 6,
+    "legalBallsInOver": 6,
+    "label": "6.6",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-08",
+      "name": "Tom Hargreaves"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 57,
+      "wickets": 2,
+      "legalBalls": 42,
+      "overs": "7.0"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 27,
+        "balls": 17
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 11,
+        "balls": 10
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-08",
+      "legalBalls": 12,
+      "runs": 13,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 8
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 44,
+    "cycle": 1,
+    "innings": 1,
+    "over": 8,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "7.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-07",
+      "name": "Rory Kingsley"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 57,
+      "wickets": 2,
+      "legalBalls": 43,
+      "overs": "7.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 27,
+        "balls": 18
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 11,
+        "balls": 10
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-07",
+      "legalBalls": 1,
+      "runs": 0,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 9
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 45,
+    "cycle": 1,
+    "innings": 1,
+    "over": 8,
+    "ballInOver": 2,
+    "legalBallsInOver": 2,
+    "label": "7.2",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-04",
+      "name": "Dev Iyengar"
+    },
+    "nonStriker": {
+      "id": "mon-03",
+      "name": "Kabir Malhotra"
+    },
+    "bowler": {
+      "id": "tha-07",
+      "name": "Rory Kingsley"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 57,
+      "wickets": 2,
+      "legalBalls": 44,
+      "overs": "7.2"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-04",
+        "name": "Dev Iyengar",
+        "runs": 27,
+        "balls": 19
+      },
+      "nonStriker": {
+        "id": "mon-03",
+        "name": "Kabir Malhotra",
+        "runs": 11,
+        "balls": 10
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-07",
+      "legalBalls": 2,
+      "runs": 0,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 9
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 46,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 4,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 4,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 6,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 47,
+    "cycle": 1,
+    "innings": 2,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": false,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "wide",
+      "runs": 1
+    },
+    "totalRuns": 1,
+    "boundary": null,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 6,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": 150,
+    "inningsEnd": "target_reached",
+    "result": {
+      "type": "wickets",
+      "winnerId": "mon",
+      "margin": 5,
+      "ballsRemaining": 4,
+      "text": "Indus Monsoons won by 5 wickets"
+    },
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 48,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": false,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 4,
+    "extras": {
+      "type": "no_ball",
+      "runs": 1
+    },
+    "totalRuns": 5,
+    "boundary": 4,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 6,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 49,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": 6,
+    "isFreeHit": true,
+    "wicket": {
+      "kind": "run_out",
+      "playerOut": {
+        "id": "mon-01",
+        "name": "Aarav Khanna"
+      },
+      "bowler": null,
+      "fielder": {
+        "id": "tha-11",
+        "name": "Freddie Goodwin"
+      },
+      "text": "run out"
+    },
+    "scoreAfter": {
+      "runs": 6,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 50,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": false,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "wide",
+      "runs": 1
+    },
+    "totalRuns": 1,
+    "boundary": 6,
+    "isFreeHit": false,
+    "wicket": {
+      "kind": "stumped",
+      "playerOut": {
+        "id": "mon-01",
+        "name": "Aarav Khanna"
+      },
+      "bowler": {
+        "id": "tha-11",
+        "name": "Freddie Goodwin"
+      },
+      "fielder": {
+        "id": "tha-11",
+        "name": "Freddie Goodwin"
+      },
+      "text": "stumped"
+    },
+    "scoreAfter": {
+      "runs": 6,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 51,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 0,
+    "boundary": 6,
+    "isFreeHit": false,
+    "wicket": {
+      "kind": "bowled",
+      "playerOut": {
+        "id": "mon-01",
+        "name": "Aarav Khanna"
+      },
+      "bowler": {
+        "id": "tha-11",
+        "name": "Freddie Goodwin"
+      },
+      "fielder": null,
+      "text": "bowled"
+    },
+    "scoreAfter": {
+      "runs": 6,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": "all_out",
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 52,
+    "cycle": 1,
+    "innings": 2,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 1,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 1,
+    "boundary": 6,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 159,
+      "wickets": 6,
+      "legalBalls": 120,
+      "overs": "20.0"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": 160,
+    "inningsEnd": "overs_complete",
+    "result": {
+      "type": "tie",
+      "winnerId": null,
+      "margin": 0,
+      "ballsRemaining": 0,
+      "text": "Match tied"
+    },
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 53,
+    "cycle": 1,
+    "innings": 2,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": true,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 6,
+    "extras": {
+      "type": "none",
+      "runs": 0
+    },
+    "totalRuns": 6,
+    "boundary": 6,
+    "isFreeHit": false,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 162,
+      "wickets": 4,
+      "legalBalls": 115,
+      "overs": "19.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": 160,
+    "inningsEnd": "target_reached",
+    "result": {
+      "type": "wickets",
+      "winnerId": "mon",
+      "margin": 6,
+      "ballsRemaining": 5,
+      "text": "Indus Monsoons won by 6 wickets"
+    },
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  },
+  {
+    "matchId": "demo",
+    "seq": 54,
+    "cycle": 1,
+    "innings": 1,
+    "over": 1,
+    "ballInOver": 1,
+    "legalBallsInOver": 1,
+    "label": "0.1",
+    "isLegal": false,
+    "battingTeam": {
+      "id": "mon",
+      "code": "MON",
+      "name": "Indus Monsoons"
+    },
+    "batter": {
+      "id": "mon-01",
+      "name": "Aarav Khanna"
+    },
+    "nonStriker": {
+      "id": "mon-02",
+      "name": "Vihaan Deshmukh"
+    },
+    "bowler": {
+      "id": "tha-11",
+      "name": "Freddie Goodwin"
+    },
+    "runsOffBat": 0,
+    "extras": {
+      "type": "no_ball",
+      "runs": 1
+    },
+    "totalRuns": 1,
+    "boundary": 6,
+    "isFreeHit": true,
+    "wicket": null,
+    "scoreAfter": {
+      "runs": 6,
+      "wickets": 0,
+      "legalBalls": 1,
+      "overs": "0.1"
+    },
+    "crease": {
+      "striker": {
+        "id": "mon-01",
+        "name": "Aarav Khanna",
+        "runs": 6,
+        "balls": 1
+      },
+      "nonStriker": {
+        "id": "mon-02",
+        "name": "Vihaan Deshmukh",
+        "runs": 0,
+        "balls": 0
+      }
+    },
+    "bowlerFigures": {
+      "id": "tha-11",
+      "legalBalls": 1,
+      "runs": 6,
+      "wickets": 0
+    },
+    "target": null,
+    "inningsEnd": null,
+    "result": null,
+    "predictionWindow": {
+      "innings": 1,
+      "nextOpenOver": 2
+    },
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "commentary": null,
+    "commentaryStatus": "pending"
+  }
+]
