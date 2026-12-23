@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from krikbuzz.app.live.codec import encode_state
+from krikbuzz.app.live.payload import ball_payload, compact
 from krikbuzz.app.live.service import DeliveryContext
 from krikbuzz.app.predictions.service import PredictionService, settle_on_delivery
 from krikbuzz.domain.cricket.bowling import legal_bowler_choices
@@ -111,7 +112,16 @@ async def _play_over(server: Server, outcomes: list[DeliveryOutcome]) -> int:
                     "ends_cycle": state.status.value == "completed",
                     "created_at": stream.db_now,
                 },
-                json.dumps({"cycle": cycle.cycle_no}),
+                compact(
+                    ball_payload(
+                        public_id=stream.public_id,
+                        seq=seq,
+                        cycle_no=cycle.cycle_no,
+                        delivery=delivery,
+                        state=state,
+                        timestamp=stream.db_now,
+                    )
+                ),
             )
             from krikbuzz.domain.cricket.events import InningsCompleted, OverCompleted
 
@@ -359,38 +369,53 @@ async def test_reconcile_recovers_missed_settlement_and_is_idempotent(server: Se
         # Manually insert 6 balls of 1 run each for over 1 (bypassing settlement)
         stream = await live.lock_stream(s)
         assert stream.cycle_id is not None
+        setup = make_cycle_setup(1, stream.root_seed)
+        state = assign_bowler(start_match(setup).state, setup.bowling_first.bowler_ids[0])
         for b in range(1, 7):
+            step = apply_delivery(state, DeliveryOutcome.hit(1))
+            state = step.state
+            d = step.delivery
+            assert d is not None
             await live.insert_ball(
                 s,
                 {
                     "stream_id": 1,
                     "seq": b,
                     "cycle_id": stream.cycle_id,
-                    "innings": 1,
-                    "over_no": 1,
-                    "ball_in_over": b,
-                    "legal_in_over": b,
-                    "legal_in_innings": b,
-                    "is_legal": True,
-                    "batting_team_id": "mon",
-                    "batter_id": "mon-01",
-                    "non_striker_id": "mon-02",
-                    "bowler_id": "cap-09",
-                    "runs_bat": 1,
-                    "extra_type": "none",
-                    "extra_runs": 0,
-                    "total_runs": 1,
-                    "boundary": None,
-                    "is_free_hit": False,
+                    "innings": d.innings,
+                    "over_no": d.over_no,
+                    "ball_in_over": d.ball_in_over,
+                    "legal_in_over": d.legal_in_over,
+                    "legal_in_innings": d.legal_in_innings,
+                    "is_legal": d.is_legal,
+                    "batting_team_id": d.batting_team_id,
+                    "batter_id": d.striker_id,
+                    "non_striker_id": d.non_striker_id,
+                    "bowler_id": d.bowler_id,
+                    "runs_bat": d.outcome.bat_runs,
+                    "extra_type": d.outcome.extra.value,
+                    "extra_runs": d.outcome.extra_runs,
+                    "total_runs": d.total_runs,
+                    "boundary": d.outcome.boundary,
+                    "is_free_hit": d.is_free_hit,
                     "wicket_kind": None,
                     "player_out_id": None,
-                    "score_runs": b,
-                    "score_wickets": 0,
+                    "score_runs": d.runs_after,
+                    "score_wickets": d.wickets_after,
                     "innings_end": None,
                     "ends_cycle": False,
                     "created_at": stream.db_now,
                 },
-                json.dumps({"cycle": 1}),
+                compact(
+                    ball_payload(
+                        public_id=stream.public_id,
+                        seq=b,
+                        cycle_no=1,
+                        delivery=d,
+                        state=state,
+                        timestamp=stream.db_now,
+                    )
+                ),
             )
 
     first_outbox = await _preds(server).reconcile_pending()
@@ -550,3 +575,133 @@ async def test_settlement_benchmark(server: Server, user_count: int) -> None:
     assert lb["me"] is not None
     assert await _preds(server).verify_totals() == []
     print(f"[BENCH] users={user_count} settle={settle_ms:.2f}ms leaderboard={lb_ms:.2f}ms")
+
+
+# --------------------------------------------------------------- cache & streak scaling
+
+
+async def test_leaderboard_cache_is_bounded_and_isolates_viewers(server: Server) -> None:
+    u1, _ = await _user(server, "cache1@example.com", "One")
+    u2, _ = await _user(server, "cache2@example.com", "Two")
+    await _submit(server, u1, 1, 1, "6-10")
+    await _submit(server, u2, 1, 1, "0-5")
+    await _play_over(server, [DeliveryOutcome.hit(1) for _ in range(6)])
+
+    svc = PredictionService(_sessions(server), server.app.state.limiter, lb_cache_max=4)
+    # Simulate thousands of advancing sequence numbers across multiple limits
+    from krikbuzz.app.predictions.service import _CachedLeaderboard
+
+    now = time.monotonic()
+    for seq in range(2000):
+        svc._store_cached_lb(
+            scope="all",
+            limit=10 + (seq % 10),
+            entry=_CachedLeaderboard(
+                created_at=now, cycle_id=1, last_seq=seq, as_of="t", entries=[]
+            ),
+        )
+    assert len(svc._lb_cache) <= 4
+
+    # Expired entries are evicted on lookup
+    svc._lb_cache_ttl_s = 0.01
+    await asyncio.sleep(0.02)
+    assert (
+        svc._get_cached_lb(
+            scope="all", limit=10, cycle_id=1, last_seq=1999, now_mono=time.monotonic()
+        )
+        is None
+    )
+    assert len(svc._lb_cache) == 0
+
+    # Authenticated responses carry private, no-store + Vary: Authorization; never leak `me`
+    # (CORSMiddleware may append `Origin` to the Vary header.)
+    r_anon = await server.http.get("/api/matches/demo/leaderboard")
+    assert "authorization" in r_anon.headers["vary"].lower()
+    assert "no-store" in r_anon.headers["cache-control"]
+    assert "me" not in r_anon.json()
+
+    r_u1 = await server.http.get("/api/matches/demo/leaderboard", headers=u1)
+    assert r_u1.headers["cache-control"] == "private, no-store"
+    assert "authorization" in r_u1.headers["vary"].lower()
+    assert r_u1.json()["me"]["name"] == "One"
+
+    r_u2 = await server.http.get("/api/matches/demo/leaderboard", headers=u2)
+    assert r_u2.json()["me"]["name"] == "Two"
+
+
+async def test_streak_cache_handles_large_history_and_invalidates_on_settlement(
+    server: Server,
+) -> None:
+    _, uid = await _user(server, "big@example.com", "LongRunner")
+    # Seed 10 completed historical cycles x 20 overs = 200 settled predictions directly
+    # without disturbing the single live cycle enforced by uq_match_cycles_one_live.
+    async with _sessions(server)() as session, session.begin():
+        setup = make_cycle_setup(1, 2026)
+        encoded = compact(encode_state(start_match(setup).state))
+        cycle_ids: list[int] = []
+        for cno in range(2, 12):
+            cid = await session.scalar(
+                text(
+                    "INSERT INTO match_cycles (stream_id, cycle_no, team_a_id, team_b_id, "
+                    "toss_winner_id, toss_decision, batting_first_id, seed, first_seq, last_seq, "
+                    "status, state, ended_at) VALUES (1, :cno, :ta, :tb, :tw, :td, :bf, :seed, "
+                    ":fs, :ls, 'completed', CAST(:st AS json), clock_timestamp()) RETURNING id"
+                ),
+                {
+                    "cno": cno,
+                    "ta": setup.team_a.id,
+                    "tb": setup.team_b.id,
+                    "tw": setup.toss_winner_id,
+                    "td": setup.toss_decision.value,
+                    "bf": setup.batting_first.id,
+                    "seed": setup.seed + cno,
+                    "fs": cno * 100,
+                    "ls": cno * 100,
+                    "st": encoded,
+                },
+            )
+            assert cid is not None
+            cycle_ids.append(int(cid))
+        for cid in cycle_ids:
+            for over_no in range(1, 21):
+                pts = 10 if over_no <= 15 else 3
+                actual = "6-10" if pts == 10 else "0-5"
+                await session.execute(
+                    text(
+                        "INSERT INTO predictions (stream_id, user_id, cycle_id, innings, over_no, "
+                        "bucket, status, actual_runs, actual_bucket, points, settled_at) "
+                        "VALUES (1, :u, :c, 1, :o, '6-10', 'settled', 6, :a, :p, clock_timestamp())"
+                    ),
+                    {"u": uid, "c": cid, "o": over_no, "a": actual, "p": pts},
+                )
+
+    svc = _preds(server)
+    svc.invalidate_cache()
+    t0 = time.perf_counter()
+    async with _sessions(server)() as session:
+        cold = await svc._user_streaks(session, user_id=uid, settled_count=200)
+    cold_ms = (time.perf_counter() - t0) * 1000
+
+    t1 = time.perf_counter()
+    async with _sessions(server)() as session:
+        warm = await svc._user_streaks(session, user_id=uid, settled_count=200)
+    warm_ms = (time.perf_counter() - t1) * 1000
+
+    # Each cycle has 15 exact (10 pts) then 5 adjacent (3 pts) -> current=0, longest=15
+    assert cold == (0, 15)
+    assert warm == (0, 15)
+
+    # Settling one more exact prediction invalidates the cache via settled_count change.
+    async with _sessions(server)() as session, session.begin():
+        await session.execute(
+            text(
+                "INSERT INTO predictions (stream_id, user_id, cycle_id, innings, over_no, "
+                "bucket, status, actual_runs, actual_bucket, points, settled_at) "
+                "VALUES (1, :u, :c, 2, 1, '6-10', 'settled', 8, '6-10', 10, clock_timestamp())"
+            ),
+            {"u": uid, "c": cycle_ids[-1]},
+        )
+    async with _sessions(server)() as session:
+        after = await svc._user_streaks(session, user_id=uid, settled_count=201)
+    assert after == (1, 15)
+    print(f"[BENCH] streak_200_history cold={cold_ms:.2f}ms warm={warm_ms:.2f}ms")
