@@ -168,6 +168,49 @@ export function viewFromSnapshot(s: Snapshot): LiveView {
   };
 }
 
+export type SnapshotOutcome = 'accepted' | 'duplicate' | 'stale';
+
+/**
+ * Monotonic snapshot acceptance ordered by `(cycle, latestSeq)`.
+ *
+ * - Older cycles never overwrite a newer cycle (even if a delayed HTTP response arrives during
+ *   WebSocket recovery).
+ * - Within the same cycle, older sequences are rejected and equal sequences are treated as
+ *   duplicates unless the view still needs authoritative metadata (`needsSnapshot`).
+ * - A newer cycle at the same or higher sequence (for example an administrator-triggered match
+ *   reset that does not emit a delivery) is accepted.
+ * - `force` bypasses monotonicity only when the server explicitly reports `sinceAhead` or a
+ *   far-behind cross-cycle resync is required.
+ */
+export function mergeSnapshot(
+  current: LiveView | null,
+  snapshot: Snapshot,
+  { force = false }: { force?: boolean } = {},
+): { view: LiveView; outcome: SnapshotOutcome } {
+  if (!current || force) {
+    return { view: viewFromSnapshot(snapshot), outcome: 'accepted' };
+  }
+  if (snapshot.cycle.no < current.cycle) {
+    return { view: current, outcome: 'stale' };
+  }
+  if (snapshot.cycle.no > current.cycle) {
+    if (snapshot.latestSeq < current.lastApplied) {
+      return { view: current, outcome: 'stale' };
+    }
+    return { view: viewFromSnapshot(snapshot), outcome: 'accepted' };
+  }
+  if (snapshot.latestSeq < current.lastApplied) {
+    return { view: current, outcome: 'stale' };
+  }
+  if (snapshot.latestSeq === current.lastApplied) {
+    if (current.needsSnapshot) {
+      return { view: viewFromSnapshot(snapshot), outcome: 'accepted' };
+    }
+    return { view: current, outcome: 'duplicate' };
+  }
+  return { view: viewFromSnapshot(snapshot), outcome: 'accepted' };
+}
+
 export type ApplyOutcome = 'applied' | 'duplicate' | 'gap';
 
 export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome: ApplyOutcome } {

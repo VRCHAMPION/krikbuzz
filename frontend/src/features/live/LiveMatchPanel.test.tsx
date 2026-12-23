@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyBall, viewFromSnapshot } from '@/lib/live/liveState';
+import { applyBall, mergeSnapshot, viewFromSnapshot } from '@/lib/live/liveState';
 import { STALE_AFTER_MS, backoffDelay } from '@/lib/live/useLiveMatch';
 import { FakeWebSocket } from '@/test/fakeWebSocket';
 import { ball, replayComplete, snapshot, sync } from '@/test/liveFixtures';
@@ -286,6 +286,94 @@ describe('LiveMatchPanel', () => {
     expect(FakeWebSocket.instances).toHaveLength(created); // no timer revives a closed panel
   });
 
+  it('ignores a delayed older-cycle snapshot arriving during WebSocket recovery', async () => {
+    const delayed: Array<(response: Response) => void> = [];
+    const tha = { id: 'tha', code: 'THA', name: 'Thames Royals' };
+    const cap = { id: 'cap', code: 'CAP', name: 'Cape Strikers' };
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        calls += 1;
+        if (calls === 1)
+          return Promise.resolve(new Response(JSON.stringify(snapshot()), { status: 200 }));
+        return new Promise<Response>((resolve) => {
+          delayed.push(resolve);
+        });
+      }),
+    );
+
+    await openLive();
+    // Trigger a snapshot request while still on cycle 4 (simulating an in-flight recovery read).
+    send({ type: 'match_transition', v: 1, event: 'cycle_abandoned', cycle: 4 });
+    await waitFor(() => expect(calls).toBe(2));
+
+    // Before the HTTP response arrives, WebSocket advances to cycle 5 at seq 11.
+    send(ball(11, { cycle: 5, scoreAfter: { runs: 1, wickets: 0, legalBalls: 1, overs: '0.1' } }));
+    await waitFor(() => expect(calls).toBe(3));
+    expect(shown()).toBe(11);
+
+    // The delayed cycle-4 snapshot resolves after cycle 5 is live; it must be ignored.
+    await act(async () => {
+      delayed[0]!(new Response(JSON.stringify(snapshot({ latestSeq: 10 })), { status: 200 }));
+      await Promise.resolve();
+    });
+    expect(shown()).toBe(11);
+    expect(screen.getByText(/match 5/)).toBeInTheDocument();
+
+    // The cycle-5 snapshot then resolves and supplies authoritative team metadata.
+    await act(async () => {
+      delayed[1]!(
+        new Response(
+          JSON.stringify(snapshot({ cycle: { no: 5, teams: [tha, cap] }, latestSeq: 11 })),
+          {
+            status: 200,
+          },
+        ),
+      );
+      await Promise.resolve();
+    });
+    expect(await screen.findByText(/Thames Royals v Cape Strikers · match 5/)).toBeInTheDocument();
+    expect(shown()).toBe(11);
+  });
+
+  it('accepts an admin-triggered new match cycle with no additional delivery', async () => {
+    const tha = { id: 'tha', code: 'THA', name: 'Thames Royals' };
+    const cap = { id: 'cap', code: 'CAP', name: 'Cape Strikers' };
+    replies = [
+      snapshot({ latestSeq: 10 }),
+      snapshot({
+        cycle: { no: 5, teams: [tha, cap] },
+        latestSeq: 10,
+        recent: [],
+        scoreboard: {
+          ...snapshot().scoreboard,
+          innings: 1,
+          battingTeam: tha,
+          runs: 0,
+          wickets: 0,
+          overs: '0.0',
+          legalBalls: 0,
+          runRate: null,
+          target: null,
+        },
+      }),
+    ];
+    await openLive();
+    send({
+      type: 'match_transition',
+      v: 1,
+      event: 'cycle_abandoned',
+      cycle: 4,
+      innings: null,
+      ballSeq: 10,
+      result: null,
+    });
+    expect(await screen.findByText(/Thames Royals v Cape Strikers · match 5/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Score')).toHaveTextContent('THA 0/0');
+    expect(shown()).toBe(10);
+  });
+
   it('keeps showing the last known score while reconnecting', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await openLive();
@@ -323,5 +411,77 @@ describe('live state', () => {
     for (let attempt = 0; attempt < 30; attempt += 1) {
       expect(backoffDelay(attempt)).toBeLessThanOrEqual(15_000);
     }
+  });
+});
+
+describe('mergeSnapshot', () => {
+  const tha = { id: 'tha', code: 'THA', name: 'Thames Royals' };
+  const cap = { id: 'cap', code: 'CAP', name: 'Cape Strikers' };
+
+  it('rejects an older cycle arriving after a newer cycle', () => {
+    const current = viewFromSnapshot(
+      snapshot({ cycle: { no: 5, teams: [tha, cap] }, latestSeq: 12 }),
+    );
+    const stale = snapshot({ cycle: { no: 4, teams: snapshot().cycle.teams }, latestSeq: 15 });
+    const result = mergeSnapshot(current, stale);
+    expect(result.outcome).toBe('stale');
+    expect(result.view).toBe(current);
+  });
+
+  it('rejects an older sequence within the same cycle', () => {
+    const current = viewFromSnapshot(snapshot({ latestSeq: 12 }));
+    const older = snapshot({ latestSeq: 11 });
+    const result = mergeSnapshot(current, older);
+    expect(result.outcome).toBe('stale');
+    expect(result.view).toBe(current);
+  });
+
+  it('accepts a valid newer snapshot in the same cycle', () => {
+    const current = viewFromSnapshot(snapshot({ latestSeq: 10 }));
+    const newer = snapshot({
+      latestSeq: 12,
+      scoreboard: { ...snapshot().scoreboard, runs: 58 },
+    });
+    const result = mergeSnapshot(current, newer);
+    expect(result.outcome).toBe('accepted');
+    expect(result.view.lastApplied).toBe(12);
+    expect(result.view.runs).toBe(58);
+  });
+
+  it('treats an identical cycle and sequence snapshot as a duplicate unless metadata is needed', () => {
+    const current = viewFromSnapshot(snapshot({ latestSeq: 10 }));
+    const dup = mergeSnapshot(current, snapshot({ latestSeq: 10 }));
+    expect(dup.outcome).toBe('duplicate');
+    expect(dup.view).toBe(current);
+
+    const needsMeta = { ...current, needsSnapshot: true };
+    const refreshed = mergeSnapshot(
+      needsMeta,
+      snapshot({ cycle: { no: 4, teams: [tha, cap] }, latestSeq: 10 }),
+    );
+    expect(refreshed.outcome).toBe('accepted');
+    expect(refreshed.view.needsSnapshot).toBe(false);
+    expect(refreshed.view.teams).toEqual([tha, cap]);
+  });
+
+  it('accepts a new match cycle at the same sequence and rejects a newer cycle with a lower sequence', () => {
+    const current = viewFromSnapshot(snapshot({ latestSeq: 10 }));
+    const nextCycleSameSeq = snapshot({
+      cycle: { no: 5, teams: [tha, cap] },
+      latestSeq: 10,
+      recent: [],
+    });
+    const accepted = mergeSnapshot(current, nextCycleSameSeq);
+    expect(accepted.outcome).toBe('accepted');
+    expect(accepted.view.cycle).toBe(5);
+    expect(accepted.view.lastApplied).toBe(10);
+    expect(accepted.view.teams).toEqual([tha, cap]);
+
+    const lowerSeq = mergeSnapshot(
+      current,
+      snapshot({ cycle: { no: 5, teams: [tha, cap] }, latestSeq: 9 }),
+    );
+    expect(lowerSeq.outcome).toBe('stale');
+    expect(lowerSeq.view).toBe(current);
   });
 });

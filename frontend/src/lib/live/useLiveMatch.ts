@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiGet } from '@/lib/api/client';
 import { socketUrl } from '@/lib/config';
-import { applyBall, viewFromSnapshot, type Ball, type LiveView, type Snapshot } from './liveState';
+import { applyBall, mergeSnapshot, type Ball, type LiveView, type Snapshot } from './liveState';
 
 export type Connection = 'connecting' | 'live' | 'reconnecting' | 'stale' | 'offline';
 
@@ -53,21 +53,12 @@ export function useLiveMatch(matchId = 'demo'): LiveMatch {
       setView(next);
     };
 
-    async function loadSnapshot(): Promise<boolean> {
+    async function loadSnapshot({ force = false }: { force?: boolean } = {}): Promise<boolean> {
       try {
         const snapshot = await apiGet<Snapshot>(`/api/matches/${matchId}`, abort.signal);
         if (disposed) return false;
-        const current = viewRef.current;
-        // A snapshot older than what we already applied must not move the scoreboard back.
-        if (
-          !current ||
-          snapshot.cycle.no !== current.cycle ||
-          snapshot.latestSeq >= current.lastApplied
-        ) {
-          publish(viewFromSnapshot(snapshot));
-        } else if (current.needsSnapshot) {
-          publish({ ...current, teams: snapshot.cycle.teams, needsSnapshot: false });
-        }
+        const { view: next, outcome } = mergeSnapshot(viewRef.current, snapshot, { force });
+        if (outcome === 'accepted') publish(next);
         setError(null);
         return true;
       } catch {
@@ -169,7 +160,7 @@ export function useLiveMatch(matchId = 'demo'): LiveMatch {
 
     async function resync() {
       closeSocket();
-      if (await loadSnapshot()) connect();
+      if (await loadSnapshot({ force: true })) connect();
       else if (!disposed) scheduleRetry(() => void start());
     }
 
