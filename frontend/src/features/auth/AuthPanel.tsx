@@ -54,7 +54,7 @@ export function AuthPanel() {
   }
 
   if (status === 'loading') {
-    return <p className="mt-8 text-muted">Restoring session�</p>;
+    return <p className="mt-8 text-muted">Restoring session…</p>;
   }
 
   if (status === 'authenticated' && user) {
@@ -136,7 +136,7 @@ export function AuthPanel() {
             disabled={busy}
             className="min-h-11 rounded-md bg-accent px-4 font-semibold text-[#1a1200] disabled:opacity-60"
           >
-            {busy ? 'Please wait�' : mode === 'login' ? 'Sign in' : 'Create account'}
+            {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
           </button>
           <button
             type="button"

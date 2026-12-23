@@ -3,15 +3,20 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appRoutes } from '@/app/routes';
 import { AuthProvider } from '@/lib/auth/AuthProvider';
+import { FakeWebSocket } from '@/test/fakeWebSocket';
 
 type Reply = { status?: number; body: unknown } | 'network-error';
 
 /** Replaces fetch with a router that answers per-path; unknown paths fail the test loudly. */
 function mockBackend(replies: Record<string, Reply>) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    // The live panel asks for a snapshot; these tests are about the status screen only.
+    if (String(input) === '/api/matches/demo') {
+      return new Response(JSON.stringify({ detail: 'starting', code: 'X' }), { status: 503 });
+    }
     const reply = replies[String(input)];
     if (!reply) throw new Error(`unexpected request: ${String(input)}`);
     if (reply === 'network-error') throw new TypeError('Failed to fetch');
@@ -37,6 +42,11 @@ function renderApp() {
 }
 
 const OK = { '/api/health': { body: { status: 'ok' } }, '/api/ready': { body: { ready: true } } };
+
+beforeEach(() => {
+  FakeWebSocket.reset();
+  vi.stubGlobal('WebSocket', FakeWebSocket);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
