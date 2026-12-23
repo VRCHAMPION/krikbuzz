@@ -2,6 +2,8 @@
 
 import time
 import uuid
+from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,6 +27,24 @@ from krikbuzz.infra.db.predictions import LeaderboardRow, PredictionRow
 PREDICTION_RATE_LIMIT = 30
 PREDICTION_RATE_WINDOW_S = 60
 LEADERBOARD_CACHE_TTL_S = 1.0
+MAX_LEADERBOARD_CACHE_ENTRIES = 64
+MAX_STREAK_CACHE_ENTRIES = 512
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedLeaderboard:
+    created_at: float
+    cycle_id: int
+    last_seq: int
+    as_of: str
+    entries: list[dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedStreak:
+    settled_count: int
+    current: int
+    longest: int
 
 
 class PredictionExistsError(AppError):
@@ -157,12 +177,68 @@ class PredictionService:
         self,
         sessions: async_sessionmaker[AsyncSession],
         limiter: RateLimiter,
+        *,
+        lb_cache_max: int = MAX_LEADERBOARD_CACHE_ENTRIES,
+        streak_cache_max: int = MAX_STREAK_CACHE_ENTRIES,
+        lb_cache_ttl_s: float = LEADERBOARD_CACHE_TTL_S,
     ) -> None:
         self._sessions = sessions
         self._limiter = limiter
-        self._lb_cache: dict[
-            tuple[str, int, int, int], tuple[float, str, list[dict[str, Any]]]
-        ] = {}
+        self._lb_cache_max = lb_cache_max
+        self._streak_cache_max = streak_cache_max
+        self._lb_cache_ttl_s = lb_cache_ttl_s
+        # Keyed strictly by (scope, limit) with cycle_id/last_seq stored inside the value so
+        # advancing sequence numbers never grow the cache unboundedly.
+        self._lb_cache: OrderedDict[tuple[str, int], _CachedLeaderboard] = OrderedDict()
+        # Bounded per-user streak cache invalidated automatically when settled count changes.
+        self._streak_cache: OrderedDict[uuid.UUID, _CachedStreak] = OrderedDict()
+
+    def _evict_expired_lb(self, now_mono: float) -> None:
+        expired = [
+            key
+            for key, entry in self._lb_cache.items()
+            if now_mono - entry.created_at >= self._lb_cache_ttl_s
+        ]
+        for key in expired:
+            self._lb_cache.pop(key, None)
+
+    def _get_cached_lb(
+        self, *, scope: str, limit: int, cycle_id: int, last_seq: int, now_mono: float
+    ) -> _CachedLeaderboard | None:
+        self._evict_expired_lb(now_mono)
+        key = (scope, limit)
+        entry = self._lb_cache.get(key)
+        if entry is None:
+            return None
+        if entry.cycle_id != cycle_id or entry.last_seq != last_seq:
+            self._lb_cache.pop(key, None)
+            return None
+        self._lb_cache.move_to_end(key)
+        return entry
+
+    def _store_cached_lb(self, *, scope: str, limit: int, entry: _CachedLeaderboard) -> None:
+        key = (scope, limit)
+        self._lb_cache[key] = entry
+        self._lb_cache.move_to_end(key)
+        while len(self._lb_cache) > self._lb_cache_max:
+            self._lb_cache.popitem(last=False)
+
+    async def _user_streaks(
+        self, session: AsyncSession, *, user_id: uuid.UUID, settled_count: int
+    ) -> tuple[int, int]:
+        cached = self._streak_cache.get(user_id)
+        if cached is not None and cached.settled_count == settled_count:
+            self._streak_cache.move_to_end(user_id)
+            return cached.current, cached.longest
+        outcomes = await predictions_db.get_user_chronological_outcomes(session, user_id=user_id)
+        current_streak, longest_streak = compute_streaks(outcomes)
+        self._streak_cache[user_id] = _CachedStreak(
+            settled_count=settled_count, current=current_streak, longest=longest_streak
+        )
+        self._streak_cache.move_to_end(user_id)
+        while len(self._streak_cache) > self._streak_cache_max:
+            self._streak_cache.popitem(last=False)
+        return current_streak, longest_streak
 
     async def submit(
         self,
@@ -303,7 +379,7 @@ class PredictionService:
                 lb_oid = await live.insert_outbox(session, "leaderboard_updated", lb_frame)
                 outbox.append((lb_oid, lb_frame))
         if any_settled:
-            self._lb_cache.clear()
+            self.invalidate_cache()
         return outbox
 
     async def leaderboard(
@@ -332,11 +408,16 @@ class PredictionService:
                     headers={"Retry-After": "2"},
                 )
             cycle = await live.get_cycle(session, stream.cycle_id)
-            cache_key = (scope, stream.cycle_id, stream.last_seq, limit)
             now_mono = time.monotonic()
-            cached = self._lb_cache.get(cache_key)
-            if cached is not None and now_mono - cached[0] < LEADERBOARD_CACHE_TTL_S:
-                as_of, entries_json = cached[1], cached[2]
+            cached = self._get_cached_lb(
+                scope=scope,
+                limit=limit,
+                cycle_id=stream.cycle_id,
+                last_seq=stream.last_seq,
+                now_mono=now_mono,
+            )
+            if cached is not None:
+                as_of, entries_json = cached.as_of, cached.entries
                 me_row: LeaderboardRow | None = None
                 if viewer_id is not None:
                     if scope == "all":
@@ -358,16 +439,25 @@ class PredictionService:
                     )
                 as_of = iso(stream.db_now)
                 entries_json = [_serialize_leaderboard_row(r) for r in rows]
-                self._lb_cache[cache_key] = (now_mono, as_of, entries_json)
+                self._store_cached_lb(
+                    scope=scope,
+                    limit=limit,
+                    entry=_CachedLeaderboard(
+                        created_at=now_mono,
+                        cycle_id=stream.cycle_id,
+                        last_seq=stream.last_seq,
+                        as_of=as_of,
+                        entries=entries_json,
+                    ),
+                )
 
             me_payload: dict[str, Any] | None = None
             if me_row is not None:
                 me_payload = _serialize_leaderboard_row(me_row)
                 if scope == "all" and viewer_id is not None:
-                    outcomes = await predictions_db.get_user_chronological_outcomes(
-                        session, user_id=viewer_id
+                    current_streak, longest_streak = await self._user_streaks(
+                        session, user_id=viewer_id, settled_count=me_row.settled
                     )
-                    current_streak, longest_streak = compute_streaks(outcomes)
                     me_payload["currentStreak"] = current_streak
                     me_payload["longestStreak"] = longest_streak
 
@@ -419,14 +509,13 @@ class PredictionService:
                 limit=limit,
             )
             counts = await predictions_db.get_user_summary_counts(session, user_id=user_id)
-            outcomes = await predictions_db.get_user_chronological_outcomes(
-                session, user_id=user_id
+            current_streak, longest_streak = await self._user_streaks(
+                session, user_id=user_id, settled_count=counts["settled"]
             )
             _, me_row = await predictions_db.get_leaderboard_all(
                 session, limit=0, viewer_id=user_id
             )
 
-        current_streak, longest_streak = compute_streaks(outcomes)
         return {
             "predictions": [serialize_prediction(r, match_id) for r in rows],
             "stats": {
@@ -440,6 +529,7 @@ class PredictionService:
 
     def invalidate_cache(self) -> None:
         self._lb_cache.clear()
+        self._streak_cache.clear()
 
     async def verify_totals(self) -> list[dict[str, Any]]:
         async with self._sessions() as session:

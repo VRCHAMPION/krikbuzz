@@ -77,7 +77,12 @@ async def get_leaderboard(
         limit=limit,
         viewer_id=user.id if user is not None else None,
     )
-    return JSONResponse(data)
+    headers = (
+        {"Cache-Control": "private, no-store", "Vary": "Authorization"}
+        if user is not None
+        else {"Cache-Control": "no-store", "Vary": "Authorization"}
+    )
+    return JSONResponse(data, headers=headers)
 
 
 @router.get("/matches/{match_id}/predictions/me")

@@ -13,6 +13,7 @@ from krikbuzz.domain.cricket.deliveries import Delivery
 from krikbuzz.domain.cricket.models import Team
 from krikbuzz.domain.cricket.state import MatchState, MatchStatus
 from krikbuzz.domain.cricket.stats import dismissal_text, overs_display, result_text
+from krikbuzz.domain.predictions import gate_from_innings, prediction_window
 
 PROTOCOL_VERSION = 1
 
@@ -85,6 +86,13 @@ def ball_payload(
         }
 
     figures = innings.bowler_line(delivery.bowler_id)
+    curr = state.current_innings
+    gate_innings, gate_next_over = gate_from_innings(
+        innings_no=curr.number,
+        over_no=curr.over_no,
+        over_attempts=curr.over_attempts,
+        ended=curr.ended,
+    )
     return {
         "matchId": public_id,
         "seq": seq,
@@ -124,6 +132,7 @@ def ball_payload(
         "target": innings.target,
         "inningsEnd": delivery.innings_end.value if delivery.innings_end else None,
         "result": _result(state) if delivery.innings_end and delivery.innings == 2 else None,
+        "predictionWindow": prediction_window(gate_innings, gate_next_over),
         "timestamp": iso(timestamp),
         "commentary": None,
         "commentaryStatus": "pending",
