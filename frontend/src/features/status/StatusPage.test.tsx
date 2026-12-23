@@ -13,8 +13,11 @@ type Reply = { status?: number; body: unknown } | 'network-error';
 /** Replaces fetch with a router that answers per-path; unknown paths fail the test loudly. */
 function mockBackend(replies: Record<string, Reply>) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-    // The live panel asks for a snapshot; these tests are about the status screen only.
-    if (String(input) === '/api/matches/demo') {
+    // The live/leaderboard panels fetch on mount; these tests are about the status screen only.
+    if (
+      String(input) === '/api/matches/demo' ||
+      String(input).startsWith('/api/matches/demo/leaderboard')
+    ) {
       return new Response(JSON.stringify({ detail: 'starting', code: 'X' }), { status: 503 });
     }
     const reply = replies[String(input)];
