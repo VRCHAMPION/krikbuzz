@@ -1,13 +1,10 @@
 """Tests that need a real PostgreSQL server (an isolated `*_test` database)."""
 
 from collections.abc import AsyncIterator
-from pathlib import Path
 from typing import Annotated
 
 import httpx
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -19,15 +16,6 @@ from krikbuzz.main import create_app
 from tests.conftest import make_settings
 
 pytestmark = pytest.mark.db
-
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-
-
-def alembic_config(url: str) -> Config:
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
-    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    return config
 
 
 async def test_database_connectivity(db_engine: AsyncEngine) -> None:
@@ -96,25 +84,6 @@ async def test_get_session_dependency_serves_requests(database: str) -> None:
     ):
         response = await client.get("/db-probe")
     assert response.json() == {"value": 42}
-
-
-async def test_migrations_apply_and_revert(database: str, db_engine: AsyncEngine) -> None:
-    """Runs the real Alembic environment against the isolated test database."""
-    config = alembic_config(database)
-    await _run_alembic(command.upgrade, config, "head")
-    async with db_engine.connect() as conn:
-        version = await conn.scalar(text("SELECT version_num FROM alembic_version"))
-    assert version == "0001_baseline"
-    await _run_alembic(command.downgrade, config, "base")
-    async with db_engine.connect() as conn:
-        assert await conn.scalar(text("SELECT count(*) FROM alembic_version")) == 0
-
-
-async def _run_alembic(fn: object, config: Config, revision: str) -> None:
-    import asyncio
-
-    # Alembic's async env starts its own event loop, so it must run off this loop's thread.
-    await asyncio.to_thread(fn, config, revision)  # type: ignore[operator]
 
 
 @pytest.fixture(autouse=True)

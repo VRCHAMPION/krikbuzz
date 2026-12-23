@@ -10,13 +10,13 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from krikbuzz.config import get_settings
+from krikbuzz.infra.db import models  # noqa: F401  (registers tables on Base.metadata)
 from krikbuzz.infra.db.base import Base
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# Tables are added to Base.metadata by their feature phases; import their models here then.
 target_metadata = Base.metadata
 
 

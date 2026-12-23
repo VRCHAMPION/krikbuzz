@@ -1,11 +1,15 @@
 """Shared fixtures. Tests never touch a database whose name does not end in `_test`."""
 
+import asyncio
 import os
 import re
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -13,9 +17,11 @@ from sqlalchemy.pool import NullPool
 
 from krikbuzz.config import Settings
 
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_TEST_DATABASE_URL = (
     "postgresql+asyncpg://krikbuzz:krikbuzz_dev@127.0.0.1:5433/krikbuzz_test"  # local dev default
 )
+TEST_JWT_SECRET = "test-only-secret-0123456789-abcdefghijklmnopqrstuvwxyz"
 _SAFE_TEST_DB = re.compile(r"^[a-z0-9_]+_test$")
 
 
@@ -32,23 +38,35 @@ def make_settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **values)  # type: ignore[arg-type]
 
 
-@pytest.fixture(scope="session")
-def test_database_url() -> str:
-    return os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+def alembic_config(url: str) -> Config:
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    return config
 
 
-@pytest_asyncio.fixture(scope="session", loop_scope="session")
-async def database(test_database_url: str) -> str:
-    """Ensure the isolated test database exists and return its URL.
+async def run_alembic(fn: object, url: str, revision: str) -> None:
+    # Alembic's async env starts its own event loop, so it must run off this loop's thread.
+    await asyncio.to_thread(fn, alembic_config(url), revision)  # type: ignore[operator]
 
-    Skips locally when PostgreSQL is unreachable; fails instead when REQUIRE_DB=1 (CI).
-    """
-    url = make_url(test_database_url)
-    name = url.database or ""
+
+def database_name(url: str) -> str:
+    return make_url(url).database or ""
+
+
+def assert_test_database(url: str) -> None:
+    name = database_name(url)
     if not _SAFE_TEST_DB.match(name):
         pytest.fail(f"refusing to use database {name!r}: test database names must end in _test")
+
+
+async def ensure_database(url: str) -> None:
+    """Create the isolated test database if needed. Skip locally when PostgreSQL is
+    unreachable; fail instead when REQUIRE_DB=1 (CI)."""
+    assert_test_database(url)
+    name = database_name(url)
     admin = create_async_engine(
-        url.set(database="postgres"),
+        make_url(url).set(database="postgres"),
         isolation_level="AUTOCOMMIT",
         poolclass=NullPool,
         connect_args={"timeout": 3},
@@ -67,11 +85,60 @@ async def database(test_database_url: str) -> str:
         pytest.skip(message)
     finally:
         await admin.dispose()
+
+
+def sibling_database_url(url: str, suffix: str) -> str:
+    """`.../krikbuzz_test` -> `.../krikbuzz_<suffix>_test`, so suites cannot disturb each other."""
+    name = database_name(url)
+    return (
+        make_url(url)
+        .set(database=f"{name.removesuffix('_test')}_{suffix}_test")
+        .render_as_string(hide_password=False)
+    )
+
+
+@pytest.fixture(scope="session")
+def test_database_url() -> str:
+    return os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def database(test_database_url: str) -> str:
+    """An empty-or-whatever isolated database for connectivity tests."""
+    await ensure_database(test_database_url)
     return test_database_url
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def migrations_database(test_database_url: str) -> str:
+    """A separate database for tests that upgrade and downgrade the schema."""
+    url = sibling_database_url(test_database_url, "migrations")
+    await ensure_database(url)
+    return url
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def schema_database(test_database_url: str) -> str:
+    """The test database with every migration applied (used by the authentication tests)."""
+    url = sibling_database_url(test_database_url, "schema")
+    await ensure_database(url)
+    await run_alembic(command.upgrade, url, "head")
+    return url
 
 
 @pytest_asyncio.fixture
 async def db_engine(database: str) -> AsyncIterator[AsyncEngine]:
     engine = create_async_engine(database, poolclass=NullPool)
+    yield engine
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def schema_engine(schema_database: str) -> AsyncIterator[AsyncEngine]:
+    """Engine on the migrated database, with the tables emptied before each test."""
+    assert_test_database(schema_database)
+    engine = create_async_engine(schema_database, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.execute(text("TRUNCATE TABLE users, rate_counters"))
     yield engine
     await engine.dispose()
