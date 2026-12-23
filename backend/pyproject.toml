@@ -11,6 +11,8 @@ dependencies = [
   "asyncpg>=0.32,<0.33",
   "alembic>=1.20,<1.21",
   "redis>=8,<9",
+  "argon2-cffi>=25.1.0",
+  "pyjwt>=2.15.1",
 ]
 
 [dependency-groups]
@@ -42,6 +44,8 @@ ignore = ["S101"]  # assert is the pytest idiom
 "src/krikbuzz/domain/cricket/generation.py" = ["S311"]
 "src/krikbuzz/domain/cricket/probabilities.py" = ["S311"]
 "src/krikbuzz/domain/cricket/teams.py" = ["E501"]
+# The SQL text interpolates only module-level constants, never request data.
+"src/krikbuzz/app/ratelimit.py" = ["S608"]
 
 [tool.mypy]
 python_version = "3.14"

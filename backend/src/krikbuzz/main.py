@@ -4,16 +4,23 @@ Run with: uvicorn --factory krikbuzz.main:create_app
 """
 
 import logging
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
-from krikbuzz.api.http import health
-from krikbuzz.api.middleware import RequestContextMiddleware
+from krikbuzz.api.http import auth, health
+from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
+from krikbuzz.app.auth.passwords import PasswordService
+from krikbuzz.app.auth.service import AuthService
+from krikbuzz.app.auth.tokens import TokenService
 from krikbuzz.app.observability.logging import configure_logging
+from krikbuzz.app.ratelimit import RateLimiter
 from krikbuzz.app.readiness import ReadinessProbe
 from krikbuzz.config import Settings, get_settings
 from krikbuzz.infra.db.engine import create_engine, create_session_factory
@@ -34,8 +41,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     probe = ReadinessProbe(
         engine, redis, timeout_s=settings.ready_timeout_s, cache_s=settings.ready_cache_s
     )
+    session_factory = create_session_factory(engine)
+    passwords = PasswordService(
+        memory_cost_kib=settings.argon2_memory_cost_kib,
+        time_cost=settings.argon2_time_cost,
+        parallelism=settings.argon2_parallelism,
+        workers=settings.password_workers,
+        max_waiting=settings.password_max_waiting,
+    )
     app.state.engine = engine
-    app.state.session_factory = create_session_factory(engine)
+    app.state.session_factory = session_factory
+    app.state.auth = AuthService(
+        sessions=session_factory,
+        passwords=passwords,
+        tokens=app.state.tokens,
+        limiter=RateLimiter(session_factory),
+        settings=settings,
+    )
     app.state.redis = redis
     app.state.readiness = probe
     log.info("startup", extra={"env": settings.app_env, "event_bus": settings.event_bus})
@@ -45,8 +67,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         probe.draining = True  # readiness turns 503 first so proxies stop routing here
         if redis is not None:
             await redis.aclose()
+        passwords.close()
         await engine.dispose()
         log.info("shutdown")
+
+
+def _token_service(settings: Settings) -> TokenService:
+    if settings.jwt_secret is not None:
+        secret = settings.jwt_secret.get_secret_value()
+    else:  # development and tests only: production refuses to start without a key
+        secret = secrets.token_urlsafe(48)
+        log.warning("JWT_SECRET is not set: using a random key; tokens will not survive a restart")
+    return TokenService(
+        secret=secret,
+        issuer=settings.jwt_issuer,
+        audience=settings.jwt_audience,
+        ttl=timedelta(minutes=settings.access_token_ttl_minutes),
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -62,6 +99,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if settings.is_production else "/api/openapi.json",
     )
     app.state.settings = settings
+    app.state.trusted_networks = parse_networks(settings.trusted_proxies)
+    app.state.tokens = _token_service(settings)
 
     register_error_handlers(app)
     if settings.cors_allowed_origins:
@@ -72,8 +111,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
             expose_headers=["X-Request-ID", "Retry-After"],
         )
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
     # Added last so it is outermost: it sees every response, including CORS and error ones.
     app.add_middleware(RequestContextMiddleware)
 
     app.include_router(health.router)
+    app.include_router(auth.router)
     return app

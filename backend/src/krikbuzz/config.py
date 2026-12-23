@@ -1,9 +1,10 @@
 """Environment-based application settings, validated at startup."""
 
+import ipaddress
 from functools import lru_cache
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -36,11 +37,38 @@ class Settings(BaseSettings):
     # NoDecode lets the validator accept a plain comma-separated list instead of JSON.
     cors_allowed_origins: Annotated[list[str], NoDecode] = []
 
+    # --- authentication ---------------------------------------------------------------------
+    # HS256 signing key. Required in production. In development and tests a random per-process
+    # key is generated when this is unset (tokens then stop working after a restart).
+    jwt_secret: SecretStr | None = None
+    jwt_issuer: str = "krikbuzz"
+    jwt_audience: str = "krikbuzz-web"
+    access_token_ttl_minutes: int = Field(default=24 * 60, ge=1, le=7 * 24 * 60)
+
+    # Argon2id cost. Defaults are the OWASP minimum profile (19 MiB, 2 passes, 1 lane); raise
+    # them if the host can afford it. Hashing runs on a small bounded thread pool.
+    argon2_memory_cost_kib: int = Field(default=19456, ge=8192, le=1_048_576)
+    argon2_time_cost: int = Field(default=2, ge=1, le=10)
+    argon2_parallelism: int = Field(default=1, ge=1, le=8)
+    password_workers: int = Field(default=2, ge=1, le=16)
+    password_max_waiting: int = Field(default=16, ge=0, le=256)  # beyond this, answer 503
+
+    # Failed-login and signup limits (fixed windows kept in PostgreSQL).
+    login_window_s: int = Field(default=900, ge=1)
+    login_max_per_email_and_ip: int = Field(default=10, ge=1)
+    login_max_per_email: int = Field(default=30, ge=1)
+    login_max_per_ip: int = Field(default=60, ge=1)
+    signup_window_s: int = Field(default=3600, ge=1)
+    signup_max_per_ip: int = Field(default=30, ge=1)
+
+    # Proxies whose X-Forwarded-For header may be believed (IP addresses or CIDR ranges).
+    trusted_proxies: Annotated[list[str], NoDecode] = []
+    max_body_bytes: int = Field(default=16 * 1024, ge=1024)
     # Readiness results are cached briefly so a public endpoint cannot hammer the database.
     ready_cache_s: float = Field(default=2.0, ge=0, le=30)
     ready_timeout_s: float = Field(default=2.0, gt=0, le=30)
 
-    @field_validator("cors_allowed_origins", mode="before")
+    @field_validator("cors_allowed_origins", "trusted_proxies", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
@@ -54,6 +82,30 @@ class Settings(BaseSettings):
             raise ValueError("CORS_ALLOWED_ORIGINS must list explicit origins, not '*'")
         return value
 
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _check_proxy_networks(cls, value: list[str]) -> list[str]:
+        for entry in value:
+            try:
+                ipaddress.ip_network(entry, strict=False)
+            except ValueError as exc:
+                raise ValueError("TRUSTED_PROXIES must list IP addresses or CIDR ranges") from exc
+        return value
+
+    @field_validator("jwt_secret", mode="before")
+    @classmethod
+    def _blank_secret_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _require_strong_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value().encode()) < 32:
+            raise ValueError("JWT_SECRET must be at least 32 bytes")
+        if value is not None and len(set(value.get_secret_value())) < 10:
+            raise ValueError("JWT_SECRET is too repetitive; generate one with generate-secret")
+        return value
+
     @field_validator("database_url")
     @classmethod
     def _require_asyncpg_url(cls, value: str) -> str:
@@ -64,6 +116,12 @@ class Settings(BaseSettings):
         if url.drivername != "postgresql+asyncpg":
             raise ValueError("DATABASE_URL must use the 'postgresql+asyncpg' driver")
         return value
+
+    @model_validator(mode="after")
+    def _check_production_auth(self) -> Self:
+        if self.is_production and self.jwt_secret is None:
+            raise ValueError("JWT_SECRET is required when APP_ENV=production")
+        return self
 
     @model_validator(mode="after")
     def _check_redis(self) -> Self:
