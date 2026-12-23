@@ -127,8 +127,14 @@ class LiveRuntime:
     # --- publishing (after commit only) -----------------------------------------------------
 
     async def publish_tick(self, result: TickResult) -> None:
-        await self.hub.channels[PUBLIC_ID].ingest(result.seq, result.payload_text)
+        channel = self.hub.channels[PUBLIC_ID]
+        await channel.ingest(result.seq, result.payload_text)
         await self.bus.publish_ball(result.seq, result.payload_text)
+        if result.outbox:
+            for _, frame in result.outbox:
+                channel.ingest_event(frame)
+                await self.bus.publish_event(frame)
+            await self.service.publish_outbox([i for i, _ in result.outbox])
 
     async def publish_change(self, change: MatchChange) -> None:
         channel = self.hub.channels[PUBLIC_ID]
@@ -152,6 +158,7 @@ class LiveRuntime:
     # --- leader election and the simulator loop ---------------------------------------------
 
     async def _supervise(self) -> None:
+        previous_epoch: int | None = None
         while True:
             try:
                 lease = await self.service.acquire_lease()
@@ -159,7 +166,14 @@ class LiveRuntime:
                     await asyncio.sleep(self.settings.lease_renew_s)
                     continue
                 self.lease = lease
-                log.info("leader_acquired", extra={"epoch": lease.epoch})
+                log.info(
+                    "leader_acquired",
+                    extra={
+                        "epoch": lease.epoch,
+                        "takeover": previous_epoch is not None and lease.epoch != previous_epoch,
+                    },
+                )
+                previous_epoch = lease.epoch
                 try:
                     await self._lead(lease)
                 finally:
@@ -178,26 +192,69 @@ class LiveRuntime:
             log.warning("lease_release_failed", extra={"error_type": type(exc).__name__})
 
     async def _lead(self, lease: Lease) -> None:
+        loss_reason = "unknown"
         try:
             async with asyncio.TaskGroup() as group:
                 group.create_task(self._renew_loop(lease))
                 group.create_task(self._simulate_loop(lease))
                 group.create_task(self._outbox_loop())
-        except* LeadershipLost:
-            log.warning("leadership_lost", extra={"epoch": lease.epoch})
+        except* LeadershipLost as exc_group:
+            reasons = [str(e) for e in exc_group.exceptions if str(e)]
+            loss_reason = reasons[0] if reasons else "lease_expired_or_taken"
+            log.warning(
+                "leadership_lost",
+                extra={"epoch": lease.epoch, "reason": loss_reason},
+            )
 
     async def _renew_loop(self, lease: Lease) -> None:
         failing_since: float | None = None
+        last_error_logged_at: float | None = None
+        delay_threshold_s = self.settings.lease_renew_s * 1.5
+        log_interval_s = max(self.settings.lease_ttl_s * 0.5, 2.0)
         while True:
             await asyncio.sleep(self.settings.lease_renew_s)
+            started = time.monotonic()
             try:
-                if not await self.service.renew_lease(lease):
-                    raise LeadershipLost
-                failing_since = None
-            except TRANSIENT:
-                failing_since = failing_since or time.monotonic()
-                if time.monotonic() - failing_since > self.settings.lease_ttl_s * 0.8:
-                    raise LeadershipLost from None  # we can no longer prove we hold the lease
+                renewed = await self.service.renew_lease(lease)
+            except TRANSIENT as exc:
+                now = time.monotonic()
+                failing_since = failing_since or now
+                failing_for = now - failing_since
+                if last_error_logged_at is None or now - last_error_logged_at >= log_interval_s:
+                    log.warning(
+                        "lease_renew_failed",
+                        extra={
+                            "epoch": lease.epoch,
+                            "error_type": type(exc).__name__,
+                            "failing_for_ms": int(failing_for * 1000),
+                        },
+                    )
+                    last_error_logged_at = now
+                if failing_for > self.settings.lease_ttl_s * 0.8:
+                    raise LeadershipLost("renew_timeout_threshold") from None
+                continue
+            elapsed = time.monotonic() - started
+            if not renewed:
+                log.warning(
+                    "lease_expired_or_replaced",
+                    extra={"epoch": lease.epoch, "elapsed_ms": int(elapsed * 1000)},
+                )
+                raise LeadershipLost("lease_expired_or_replaced")
+            if elapsed > delay_threshold_s:
+                log.warning(
+                    "lease_renew_delayed",
+                    extra={"epoch": lease.epoch, "elapsed_ms": int(elapsed * 1000)},
+                )
+            if failing_since is not None:
+                log.info(
+                    "lease_renew_recovered",
+                    extra={
+                        "epoch": lease.epoch,
+                        "recovered_after_ms": int((time.monotonic() - failing_since) * 1000),
+                    },
+                )
+            failing_since = None
+            last_error_logged_at = None
 
     async def _simulate_loop(self, lease: Lease) -> None:
         interval, age = await self.service.interval_and_age()
