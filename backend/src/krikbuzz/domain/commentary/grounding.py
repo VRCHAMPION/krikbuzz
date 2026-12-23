@@ -1,0 +1,512 @@
+"""Deterministic grounding input extraction and post-generation commentary validation.
+
+Honest limitation: rule-based validation cannot catch every subtle semantic fabrication in
+free-form prose. It acts as a conservative guardrail rejecting unsupported descriptions,
+wrong entities, wrong numbers/number words, mismatched wickets/boundaries/extras, and
+markup. Uncertain outputs are rejected safely for retry.
+"""
+
+import re
+from typing import Any
+
+from krikbuzz.domain.cricket.teams import all_teams
+
+MAX_COMMENTARY_LENGTH = 160
+
+_WORD_TO_NUM: dict[str, int] = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+    "hundred": 100,
+}
+
+# Unsupported physical details, shot types, field positions, speed, weather, crowd, emotions.
+_FORBIDDEN_PHRASES: tuple[str, ...] = (
+    "cover drive",
+    "straight drive",
+    "on drive",
+    "off drive",
+    "pull shot",
+    "hook shot",
+    "cut shot",
+    "sweep shot",
+    "reverse sweep",
+    "upper cut",
+    "scoop",
+    "ramp shot",
+    "slog sweep",
+    "helicopter shot",
+    "extra cover",
+    "mid-off",
+    "mid off",
+    "mid-on",
+    "mid on",
+    "long-on",
+    "long on",
+    "long-off",
+    "long off",
+    "deep square",
+    "square leg",
+    "fine leg",
+    "third man",
+    "cow corner",
+    "point boundary",
+    "mid-wicket",
+    "midwicket",
+    "short leg",
+    "silly point",
+    "first slip",
+    "second slip",
+    "yorker",
+    "bouncer",
+    "full toss",
+    "good length",
+    "half volley",
+    "googly",
+    "doosra",
+    "carrom",
+    "arm ball",
+    "off-cutter",
+    "leg-cutter",
+    "slower ball",
+    "knuckle ball",
+    "km/h",
+    "kph",
+    "mph",
+    "swings away",
+    "swings in",
+    "in-swing",
+    "out-swing",
+    "seams",
+    "turns sharply",
+    "huge turn",
+    "extra bounce",
+    "low bounce",
+    "deck",
+    "crowd",
+    "spectator",
+    "fans erupt",
+    "roars",
+    "erupts",
+    "stadium",
+    "wankhede",
+    "eden gardens",
+    "chinnaswamy",
+    "chepauk",
+    "mcg",
+    "lord's",
+    "lords",
+    "weather",
+    "rain",
+    "drizzle",
+    "sunshine",
+    "humidity",
+    "wind",
+    "breeze",
+    "nervous",
+    "angry",
+    "furious",
+    "ecstatic",
+    "heartbreak",
+    "devastated",
+    "smiles",
+    "grins",
+    "celebrates wildly",
+    "consecutive",
+    "in a row",
+    "hat-trick",
+    "hat trick",
+    "half-century",
+    "half century",
+    "century",
+    "maiden",
+    "five-for",
+    "fifer",
+    "record",
+    "career best",
+    "http://",
+    "https://",
+    "www.",
+)
+
+_FORBIDDEN_WORDS = frozenset(
+    {
+        "drive",
+        "driven",
+        "pulls",
+        "pulled",
+        "sweeps",
+        "swept",
+        "slips",
+        "gully",
+        "slip",
+        "edged",
+        "edges",
+        "inside-edge",
+        "outside-edge",
+        "pitch",
+        "crowd",
+        "ton",
+        "fifty",
+        "hundred",
+        "pressure",
+    }
+)
+
+_WICKET_WORDS = re.compile(
+    r"\b(out|bowled|caught|lbw|stumped|run[\s-]out|wicket|dismissed|departs)\b", re.IGNORECASE
+)
+_DIGIT_RE = re.compile(r"\d+")
+_WORD_RE = re.compile(r"[A-Za-z][A-Za-z'-]*")
+_MARKUP_RE = re.compile(r"[<>*#`]")
+
+# All known player last/full names from the static roster for cross-player hallucination checks.
+_ALL_PLAYERS: dict[str, str] = {}
+for _team in all_teams():
+    for _player in _team.players:
+        _ALL_PLAYERS[_player.id] = _player.name
+
+
+def _last_name(full_name: str) -> str:
+    parts = full_name.strip().split()
+    return parts[-1] if parts else full_name
+
+
+def build_commentary_input(ball_payload: dict[str, Any]) -> dict[str, Any]:
+    """Extract only authoritative facts belonging to this single delivery."""
+    wicket_raw = ball_payload.get("wicket")
+    wicket: dict[str, Any] | None = None
+    if isinstance(wicket_raw, dict):
+        wicket = {
+            "kind": wicket_raw.get("kind"),
+            "playerOut": wicket_raw.get("playerOut", {}).get("name"),
+            "bowler": (
+                wicket_raw["bowler"]["name"] if isinstance(wicket_raw.get("bowler"), dict) else None
+            ),
+            "fielder": (
+                wicket_raw["fielder"]["name"]
+                if isinstance(wicket_raw.get("fielder"), dict)
+                else None
+            ),
+        }
+
+    extras = ball_payload.get("extras") or {}
+    score = ball_payload.get("scoreAfter") or {}
+    crease = ball_payload.get("crease") or {}
+    striker_after = crease.get("striker")
+    return {
+        "seq": int(ball_payload["seq"]),
+        "label": str(ball_payload["label"]),
+        "innings": int(ball_payload["innings"]),
+        "over": int(ball_payload.get("over", 1)),
+        "battingTeam": str((ball_payload.get("battingTeam") or {}).get("name", "")),
+        "batter": str((ball_payload.get("batter") or {}).get("name", "")),
+        "nonStriker": str((ball_payload.get("nonStriker") or {}).get("name", "")),
+        "bowler": str((ball_payload.get("bowler") or {}).get("name", "")),
+        "runsOffBat": int(ball_payload.get("runsOffBat", 0)),
+        "extraType": str(extras.get("type", "none")),
+        "extraRuns": int(extras.get("runs", 0)),
+        "totalRuns": int(ball_payload.get("totalRuns", 0)),
+        "boundary": ball_payload.get("boundary"),
+        "isLegal": bool(ball_payload.get("isLegal", True)),
+        "isFreeHit": bool(ball_payload.get("isFreeHit", False)),
+        "wicket": wicket,
+        "scoreAfter": {
+            "runs": int(score.get("runs", 0)),
+            "wickets": int(score.get("wickets", 0)),
+            "overs": str(score.get("overs", "0.0")),
+        },
+        "batterRunsAfter": (
+            int(striker_after["runs"])
+            if isinstance(striker_after, dict)
+            and striker_after.get("name") == ball_payload.get("batter", {}).get("name")
+            else None
+        ),
+        "target": ball_payload.get("target"),
+        "inningsEnd": ball_payload.get("inningsEnd"),
+        "result": (
+            ball_payload["result"].get("text")
+            if isinstance(ball_payload.get("result"), dict)
+            else None
+        ),
+    }
+
+
+def _allowed_numbers(facts: dict[str, Any]) -> set[int]:
+    score = facts["scoreAfter"]
+    nums: set[int] = {
+        int(facts["runsOffBat"]),
+        int(facts["extraRuns"]),
+        int(facts["totalRuns"]),
+        int(facts["innings"]),
+        int(facts["over"]),
+        int(score["runs"]),
+        int(score["wickets"]),
+    }
+    for part in str(facts["label"]).split("."):
+        if part.isdigit():
+            nums.add(int(part))
+    for part in str(score["overs"]).split("."):
+        if part.isdigit():
+            nums.add(int(part))
+    if facts.get("boundary") is not None:
+        nums.add(int(facts["boundary"]))
+    if facts.get("target") is not None:
+        nums.add(int(facts["target"]))
+    if facts.get("batterRunsAfter") is not None:
+        nums.add(int(facts["batterRunsAfter"]))
+    return nums
+
+
+def _involved_names(facts: dict[str, Any]) -> set[str]:
+    names = {
+        str(facts.get("batter") or ""),
+        str(facts.get("nonStriker") or ""),
+        str(facts.get("bowler") or ""),
+    }
+    wicket = facts.get("wicket")
+    if isinstance(wicket, dict):
+        for k in ("playerOut", "bowler", "fielder"):
+            if wicket.get(k):
+                names.add(str(wicket[k]))
+    return {n for n in names if n}
+
+
+def validate_commentary(text: str, facts: dict[str, Any]) -> tuple[bool, str | None]:
+    """Validate one generated commentary line strictly against its delivery facts.
+
+    Returns `(True, None)` when accepted or `(False, reason_code)` when rejected.
+    """
+    if not isinstance(text, str):
+        return False, "not_string"
+    cleaned = text.strip()
+    if not cleaned:
+        return False, "empty"
+    if len(cleaned) > MAX_COMMENTARY_LENGTH:
+        return False, "too_long"
+    if "\n" in cleaned or "\r" in cleaned or "\t" in cleaned:
+        return False, "multiline"
+    if _MARKUP_RE.search(cleaned):
+        return False, "markup"
+
+    low = cleaned.lower()
+    for phrase in _FORBIDDEN_PHRASES:
+        if phrase in low:
+            return False, "unsupported_description"
+
+    words = [w.lower() for w in _WORD_RE.findall(cleaned)]
+    for w in words:
+        if w in _FORBIDDEN_WORDS:
+            return False, "unsupported_description"
+
+    # Wicket consistency.
+    wicket = facts.get("wicket")
+    wicket_match = _WICKET_WORDS.search(cleaned)
+    if wicket is None and wicket_match is not None:
+        return False, "false_wicket"
+    if isinstance(wicket, dict):
+        kind = str(wicket.get("kind") or "")
+        if kind != "bowled" and re.search(r"\bbowled\b", low):
+            return False, "wrong_dismissal"
+        if kind != "caught" and re.search(r"\bcaught\b", low):
+            return False, "wrong_dismissal"
+        if kind != "lbw" and re.search(r"\blbw\b", low):
+            return False, "wrong_dismissal"
+        if kind != "stumped" and re.search(r"\bstumped\b", low):
+            return False, "wrong_dismissal"
+        if kind != "run_out" and re.search(r"\brun[\s-]out\b", low):
+            return False, "wrong_dismissal"
+        if kind == "run_out":
+            bowler_last = _last_name(str(facts.get("bowler") or "")).lower()
+            if bowler_last and re.search(
+                rf"\b{re.escape(bowler_last)}\b\s+(takes|gets|strikes|dismisses|picks up|removes)",
+                low,
+            ):
+                return False, "run_out_bowler_credit"
+
+    # Boundary consistency (4 runs without boundary=4 must NOT be called a boundary/four).
+    boundary = facts.get("boundary")
+    if re.search(r"\bsix\b|\bmaximum\b", low) and boundary != 6:
+        return False, "wrong_boundary"
+    if re.search(r"\bfour\b", low) and boundary != 4:
+        return False, "wrong_boundary"
+    if re.search(r"\bboundary\b", low) and boundary not in (4, 6):
+        return False, "wrong_boundary"
+
+    # Legal / extra consistency.
+    extra_type = str(facts.get("extraType", "none"))
+    if re.search(r"\bwide\b", low) and extra_type != "wide":
+        return False, "wrong_extra"
+    if re.search(r"\bno[\s-]ball\b", low) and extra_type != "no_ball":
+        return False, "wrong_extra"
+    if re.search(r"\bleg[\s-]bye\b", low) and extra_type != "leg_bye":
+        return False, "wrong_extra"
+    if re.search(r"\bbye\b", low) and extra_type not in ("bye", "leg_bye"):
+        return False, "wrong_extra"
+    if re.search(r"\bfree[\s-]hit\b", low) and not facts.get("isFreeHit"):
+        return False, "wrong_free_hit"
+    if extra_type == "no_ball" and re.search(r"\blegal delivery\b|\blegal ball\b", low):
+        return False, "wrong_legal"
+    if extra_type == "wide" and re.search(r"\blegal delivery\b|\blegal ball\b", low):
+        return False, "wrong_legal"
+    if extra_type == "wide":
+        batter_last = _last_name(str(facts.get("batter") or "")).lower()
+        if batter_last and re.search(
+            rf"\b{re.escape(batter_last)}\b\s+(scores|adds|hits|takes)", low
+        ):
+            return False, "wide_batter_credit"
+
+    # Single-run vs dot vs multi-run word checks for ordinary bat deliveries.
+    total_runs = int(facts.get("totalRuns", 0))
+    if total_runs == 0 and re.search(r"\b(single|double|triple|four|six)\b", low):
+        return False, "wrong_runs"
+    if re.search(r"\bsingle\b", low) and int(facts.get("runsOffBat", 0)) != 1 and total_runs != 1:
+        return False, "wrong_runs"
+    if re.search(r"\bdouble\b", low) and total_runs != 2:
+        return False, "wrong_runs"
+    if re.search(r"\btriple\b", low) and total_runs != 3:
+        return False, "wrong_runs"
+    if re.search(r"\bscoreless\b|\bdot ball\b|\bno run\b", low) and total_runs > 0:
+        return False, "wrong_runs"
+
+    # Numeric validation against this delivery's allowed numbers.
+    allowed_nums = _allowed_numbers(facts)
+    for raw_num in _DIGIT_RE.findall(cleaned):
+        val = int(raw_num)
+        if val not in allowed_nums:
+            return False, "wrong_number"
+    for w in words:
+        if w in _WORD_TO_NUM:
+            val = _WORD_TO_NUM[w]
+            # "four"/"six" already validated above as boundary; skip if boundary matches.
+            if w in ("four", "six") and boundary == val:
+                continue
+            if val not in allowed_nums:
+                return False, "wrong_number_word"
+
+    # Explicit "<number> run(s)" phrases must match this delivery's runs (not over/ball numbers).
+    allowed_run_vals = {
+        total_runs,
+        int(facts.get("runsOffBat", 0)),
+        int(facts.get("extraRuns", 0)),
+    }
+    for m in re.finditer(r"\b([a-z]+|\d+)\s+(?:more\s+|extra\s+)?runs?\b", low):
+        token = m.group(1)
+        if token.isdigit():
+            val = int(token)
+        elif token in _WORD_TO_NUM:
+            val = _WORD_TO_NUM[token]
+        else:
+            continue
+        if val not in allowed_run_vals:
+            return False, "wrong_runs"
+
+    # Score vs batter run attribution check: disallow "<score_runs> for <batter>" unless equal.
+    score_runs = int(facts["scoreAfter"]["runs"])
+    batter_runs = facts.get("batterRunsAfter")
+    batter_last = _last_name(str(facts.get("batter") or "")).lower()
+    if (
+        batter_last
+        and batter_runs is not None
+        and score_runs != batter_runs
+        and re.search(rf"\b{score_runs}\b\s+(for|by)\s+{re.escape(batter_last)}\b", low)
+    ):
+        return False, "score_as_batter_runs"
+
+    # Reject references to roster players not involved in this delivery.
+    involved = _involved_names(facts)
+    involved_last = {_last_name(n).lower() for n in involved}
+    involved_full = {n.lower() for n in involved}
+    for player_name in _ALL_PLAYERS.values():
+        p_full = player_name.lower()
+        p_last = _last_name(player_name).lower()
+        if p_full in involved_full or p_last in involved_last:
+            continue
+        if p_full in low or (len(p_last) >= 4 and re.search(rf"\b{re.escape(p_last)}\b", low)):
+            return False, "wrong_player"
+
+    # Match-result claim check.
+    if facts.get("result") is None and re.search(
+        r"\b(wins the match|win the match|won the match|match tied|tie match)\b", low
+    ):
+        return False, "wrong_result"
+
+    return True, None
+
+
+def validate_batch_response(
+    data: dict[str, Any],
+    expected_seqs: list[int],
+    facts_by_seq: dict[int, dict[str, Any]],
+) -> tuple[dict[int, str], dict[int, str]]:
+    """Validate structured batch output supporting partial recovery.
+
+    Returns `(valid_by_seq, invalid_reasons_by_seq)`.
+    Duplicate seq entries in the output are both rejected as ambiguous.
+    Unexpected seqs are ignored safely.
+    """
+    items = data.get("items")
+    if not isinstance(items, list):
+        return {}, {s: "malformed_batch" for s in expected_seqs}
+
+    expected_set = set(expected_seqs)
+    seen_counts: dict[int, int] = {}
+    candidates: dict[int, str] = {}
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        raw_seq = entry.get("seq")
+        raw_text = entry.get("commentary")
+        if not isinstance(raw_seq, int) or isinstance(raw_seq, bool):
+            continue
+        if raw_seq not in expected_set:
+            continue
+        seen_counts[raw_seq] = seen_counts.get(raw_seq, 0) + 1
+        if isinstance(raw_text, str):
+            candidates[raw_seq] = raw_text.strip()
+
+    valid: dict[int, str] = {}
+    invalid: dict[int, str] = {}
+    for seq in expected_seqs:
+        count = seen_counts.get(seq, 0)
+        if count == 0:
+            invalid[seq] = "missing_item"
+            continue
+        if count > 1:
+            invalid[seq] = "duplicate_seq"
+            continue
+        text = candidates.get(seq)
+        if text is None:
+            invalid[seq] = "missing_text"
+            continue
+        ok, reason = validate_commentary(text, facts_by_seq[seq])
+        if ok:
+            valid[seq] = text
+        else:
+            invalid[seq] = reason or "validation_failed"
+    return valid, invalid
