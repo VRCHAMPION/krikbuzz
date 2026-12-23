@@ -270,6 +270,90 @@ def validate_outcome(outcome: DeliveryOutcome, *, free_hit: bool = False) -> Non
         raise InvalidDelivery("; ".join(problems))
 
 
+# --- chronology of a winning delivery -----------------------------------------------------------
+#
+# Within one ball, things happen in this order: the wide / no-ball penalty is awarded, then the
+# batters score (a boundary allowance in one go, or runs completed one at a time), and only
+# after that can a dismissal such as a run-out or stumping occur. The chase ends the moment the
+# target is reached, so nothing that comes later in the same ball can count. Two exceptions
+# are deliberate: a boundary is credited in full (a four or six is never trimmed), and a wide
+# that reaches the boundary is one 5-run award rather than a penalty followed by a boundary.
+# Source: the principle that no run or event after the winning run counts (MCC Laws, Law 16);
+# the law text itself could not be fetched here, so this follows the widely applied reading.
+
+
+@dataclass(frozen=True, slots=True)
+class ScoreStep:
+    kind: str  # "penalty", "run" or "boundary"
+    runs: int
+
+
+def scoring_steps(outcome: DeliveryOutcome) -> tuple[ScoreStep, ...]:
+    """The scoring events of a delivery in the order they happen (dismissals come after)."""
+    o = outcome
+    if o.extra is Extra.WIDE and o.boundary == 4:
+        return (ScoreStep("boundary", 5),)
+    steps: list[ScoreStep] = []
+    if o.extra in (Extra.WIDE, Extra.NO_BALL):
+        steps.append(ScoreStep("penalty", 1))
+    if o.boundary is not None:
+        steps.append(ScoreStep("boundary", o.bat_runs if o.bat_runs else o.extra_runs))
+    else:
+        steps.extend(ScoreStep("run", 1) for _ in range(o.physical_runs))
+    return tuple(steps)
+
+
+def _winning_step(outcome: DeliveryOutcome, runs_needed: int) -> int | None:
+    total = 0
+    for index, step in enumerate(scoring_steps(outcome)):
+        total += step.runs
+        if total >= runs_needed:
+            return index
+    return None
+
+
+def chronology_problems(outcome: DeliveryOutcome, runs_needed: int | None) -> list[str]:
+    """Problems caused by events that would happen after the chase was already won."""
+    if runs_needed is None:
+        return []
+    win = _winning_step(outcome, runs_needed)
+    if win is None:
+        return []
+    steps = scoring_steps(outcome)
+    problems: list[str] = []
+    if win < len(steps) - 1:
+        problems.append(
+            f"the target is reached by the {steps[win].kind}, so the later scoring in this "
+            "delivery cannot count"
+        )
+    if outcome.wicket is not None:
+        problems.append("a dismissal after the winning run cannot count: the match is already over")
+    return problems
+
+
+def truncate_at_win(outcome: DeliveryOutcome, runs_needed: int | None) -> DeliveryOutcome:
+    """The part of an outcome that legally happened before a chase ended (used by the simulator)."""
+    if runs_needed is None:
+        return outcome
+    win = _winning_step(outcome, runs_needed)
+    if win is None:
+        return outcome
+    kept = scoring_steps(outcome)[: win + 1]
+    runs = sum(1 for s in kept if s.kind == "run")
+    boundary = any(s.kind == "boundary" for s in kept)
+    match outcome.extra:
+        case Extra.WIDE:
+            return DeliveryOutcome.wide_boundary() if boundary else DeliveryOutcome.wide(runs)
+        case Extra.NO_BALL:
+            return DeliveryOutcome.no_ball(outcome.bat_runs if boundary else runs)
+        case Extra.BYE:
+            return DeliveryOutcome.bye(4 if boundary else runs)
+        case Extra.LEG_BYE:
+            return DeliveryOutcome.leg_bye(4 if boundary else runs)
+        case Extra.NONE:
+            return DeliveryOutcome.hit(outcome.bat_runs if boundary else runs)
+
+
 # --- the recorded delivery ------------------------------------------------------------------
 
 

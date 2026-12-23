@@ -6,7 +6,9 @@ exactly from the saved state without having stored any generator state.
 """
 
 import hashlib
+import itertools
 import random
+from collections.abc import Sequence
 from functools import cache
 
 from krikbuzz.domain.cricket.bowling import legal_bowler_choices, overs_bowled
@@ -15,6 +17,7 @@ from krikbuzz.domain.cricket.deliveries import (
     DeliveryOutcome,
     DismissalKind,
     Wicket,
+    truncate_at_win,
 )
 from krikbuzz.domain.cricket.engine import apply_delivery, assign_bowler
 from krikbuzz.domain.cricket.errors import IllegalState
@@ -37,7 +40,7 @@ from krikbuzz.domain.cricket.state import (
     MatchState,
     MatchStatus,
 )
-from krikbuzz.domain.cricket.teams import default_teams
+from krikbuzz.domain.cricket.teams import all_teams, default_teams
 
 WIDE_BOUNDARY = -1  # sentinel key: the wide reached the rope
 NO_BALL_BAT_RUNS = {0: 0.40, 1: 0.30, 2: 0.06, 3: 0.01, 4: 0.14, 6: 0.09}
@@ -74,11 +77,48 @@ def make_setup(cycle_no: int, seed: int, teams: tuple[Team, Team] | None = None)
     return MatchSetup(cycle_no, team_a, team_b, winner.id, decision, seed)
 
 
-def next_setup(previous: MatchSetup, root_seed: int) -> MatchSetup:
-    cycle_no = previous.cycle_no + 1
+def _shuffled_pairs(root_seed: int, round_no: int, team_count: int) -> list[tuple[int, int]]:
+    """Every pairing of teams once, in a seeded order (own Fisher-Yates, so it never depends on
+    how a particular Python version implements random.shuffle)."""
+    pairs = list(itertools.combinations(range(team_count), 2))
+    rng = rng_for(root_seed, round_no, "matchups")
+    for i in range(len(pairs) - 1, 0, -1):
+        j = int(rng.random() * (i + 1))
+        pairs[i], pairs[j] = pairs[j], pairs[i]
+    return pairs
+
+
+def matchup_for(
+    root_seed: int, cycle_no: int, teams: Sequence[Team] | None = None
+) -> tuple[Team, Team]:
+    """The two different teams playing in a cycle.
+
+    Cycles are grouped into rounds in which every pairing appears exactly once, in a seeded
+    order. At a round boundary the first pairing is swapped with the second if it would repeat
+    the previous cycle's matchup, so the same fixture never runs twice in a row.
+    """
+    squad = tuple(teams) if teams is not None else all_teams()
+    round_no, slot = divmod(cycle_no - 1, len(squad) * (len(squad) - 1) // 2)
+    pairs = _shuffled_pairs(root_seed, round_no, len(squad))
+    if round_no > 0 and len(pairs) > 2:
+        previous_last = _shuffled_pairs(root_seed, round_no - 1, len(squad))[-1]
+        if pairs[0] == previous_last:
+            pairs[0], pairs[1] = pairs[1], pairs[0]
+    first, second = pairs[slot]
+    return squad[first], squad[second]
+
+
+def make_cycle_setup(
+    cycle_no: int, root_seed: int, teams: Sequence[Team] | None = None
+) -> MatchSetup:
+    """Setup for one cycle of the endless stream: rotated teams, derived seed, seeded toss."""
     return make_setup(
-        cycle_no, derive_seed(root_seed, cycle_no), (previous.team_a, previous.team_b)
+        cycle_no, derive_seed(root_seed, cycle_no), matchup_for(root_seed, cycle_no, teams)
     )
+
+
+def next_setup(previous: MatchSetup, root_seed: int) -> MatchSetup:
+    return make_cycle_setup(previous.cycle_no + 1, root_seed)
 
 
 def _consecutive_illegal(inn: InningsState) -> int:
@@ -142,7 +182,18 @@ def _wicket_outcome(
 def generate_outcome(
     state: MatchState, rng: random.Random, config: ModelConfig = DEFAULT_CONFIG
 ) -> DeliveryOutcome:
-    """Step 1 of the pipeline: propose what happens next. The engine still validates it."""
+    """Step 1 of the pipeline: propose what happens next. The engine still validates it.
+
+    In a chase, anything the batters would have scored or lost after reaching the target is cut
+    off, because the match is over at that moment.
+    """
+    outcome = _propose_outcome(state, rng, config)
+    inn = state.current_innings
+    runs_needed = None if inn.target is None else inn.target - inn.runs
+    return truncate_at_win(outcome, runs_needed)
+
+
+def _propose_outcome(state: MatchState, rng: random.Random, config: ModelConfig) -> DeliveryOutcome:
     if state.status is not MatchStatus.LIVE or state.current_innings.ended is not None:
         raise IllegalState("no more deliveries can be generated for this match")
     inn = state.current_innings

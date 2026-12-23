@@ -5,13 +5,12 @@ from dataclasses import replace
 
 import pytest
 
+from krikbuzz.domain.cricket.deliveries import DeliveryOutcome as O
 from krikbuzz.domain.cricket.deliveries import (
-    BatterEnd,
     DismissalKind,
     EndReason,
     Wicket,
 )
-from krikbuzz.domain.cricket.deliveries import DeliveryOutcome as O
 from krikbuzz.domain.cricket.engine import (
     apply_delivery,
     replay,
@@ -225,19 +224,6 @@ def test_chase_won_on_the_last_ball_of_an_over() -> None:
     assert kinds(result) == [DeliveryApplied, OverCompleted, InningsCompleted, MatchCompleted]
     over = result.events[1]
     assert isinstance(over, OverCompleted) and over.complete and over.runs == 2
-
-
-def test_run_out_on_the_winning_ball_still_wins_the_match() -> None:
-    s = finish_first_innings(make_match(), O.hit(2))  # target 3
-    s = play(s, O.hit(1))
-    # The second run was completed before the dismissal, so the target counts as reached
-    # even though a wicket also falls.
-    winning = O.hit(1).with_wicket(Wicket(DismissalKind.RUN_OUT, BatterEnd.NON_STRIKER, "mon-03"))
-    s = play(s, O.hit(1))
-    assert s.status is MatchStatus.LIVE  # 2 runs, target 3
-    result = step(s, winning)
-    assert result.state.innings[1].ended is EndReason.TARGET_REACHED
-    assert kinds(result)[:2] == [DeliveryApplied, WicketFallen]
 
 
 # --- new match cycle ----------------------------------------------------------

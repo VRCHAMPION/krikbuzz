@@ -10,6 +10,7 @@ from krikbuzz.domain.cricket.deliveries import (
     BatterEnd,
     DismissalKind,
     Wicket,
+    chronology_problems,
     outcome_problems,
 )
 from krikbuzz.domain.cricket.deliveries import DeliveryOutcome as O
@@ -50,7 +51,9 @@ def candidates(state: MatchState) -> list[O]:
     wickets.append(O.dot().with_wicket(Wicket(DismissalKind.STUMPED, fielder_id=keeper)))
     wickets.append(O.wide().with_wicket(Wicket(DismissalKind.STUMPED, fielder_id=keeper)))
     pool += [o for o in wickets if not outcome_problems(o, free_hit=free_hit)]
-    return pool
+    # In a chase, nothing may happen after the winning run (see the chronology rules).
+    need = None if inn.target is None else inn.target - inn.runs
+    return [o for o in pool if not chronology_problems(o, need)]
 
 
 def all_deliveries(state: MatchState):  # type: ignore[no-untyped-def]

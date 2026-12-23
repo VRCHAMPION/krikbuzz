@@ -16,6 +16,7 @@ from krikbuzz.domain.cricket.deliveries import (
     EndReason,
     Extra,
     Wicket,
+    chronology_problems,
     validate_outcome,
 )
 from krikbuzz.domain.cricket.errors import IllegalState, InvalidDelivery
@@ -197,6 +198,10 @@ def apply_delivery(state: MatchState, outcome: DeliveryOutcome) -> StepResult:
 
     setup = state.setup
     validate_outcome(outcome, free_hit=inn.free_hit_next)
+    runs_needed = None if inn.target is None else inn.target - inn.runs
+    late = chronology_problems(outcome, runs_needed)
+    if late:
+        raise InvalidDelivery("; ".join(late))
     wicket = outcome.wicket
     if wicket is not None:
         _check_wicket_people(wicket, setup.team(inn.bowling_team_id))

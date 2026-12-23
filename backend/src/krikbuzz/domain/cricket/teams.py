@@ -88,7 +88,57 @@ def outback_falcons() -> Team:
     )  # fmt: skip
 
 
+def cape_strikers() -> Team:
+    p = "cap"
+    return Team(
+        id=p,
+        name="Cape Strikers",
+        code="CAP",
+        players=(
+            _batter(f"{p}-01", "Ruan Delport", 1, 80, 72, 64, 74),
+            _batter(f"{p}-02", "Sipho Ntuli", 2, 75, 70, 68, 70),
+            _batter(f"{p}-03", "Kobus Brandt", 3, 78, 66, 76, 52),
+            _batter(f"{p}-04", "Thando Mabaso", 4, 73, 76, 62, 68),
+            _keeper(f"{p}-05", "Jaco Venter", 5, 69, 78, 60, 78),
+            _bowler(f"{p}-06", "Warrick Pienaar", Role.ALL_ROUNDER, 6, (67, 80, 56, 79), (60, 56, 58), BowlingStyle.MEDIUM_PACE),
+            _bowler(f"{p}-07", "Neo Mthembu", Role.ALL_ROUNDER, 7, (60, 58, 62, 58), (70, 72, 62), BowlingStyle.OFF_SPIN),
+            _bowler(f"{p}-08", "Dirk Lombard", Role.ALL_ROUNDER, 8, (47, 54, 48, 57), (74, 66, 72), BowlingStyle.PACE),
+            _bowler(f"{p}-09", "Anele Zulu", Role.BOWLER, 9, (30, 36, 34, 52), (85, 73, 86), BowlingStyle.PACE),
+            _bowler(f"{p}-10", "Ethan Marais", Role.BOWLER, 10, (24, 30, 28, 40), (75, 78, 73), BowlingStyle.LEG_SPIN),
+            _bowler(f"{p}-11", "Mpho Sithole", Role.BOWLER, 11, (20, 28, 26, 34), (80, 72, 78), BowlingStyle.PACE),
+        ),
+    )  # fmt: skip
+
+
+def thames_royals() -> Team:
+    p = "tha"
+    return Team(
+        id=p,
+        name="Thames Royals",
+        code="THA",
+        players=(
+            _batter(f"{p}-01", "Oliver Ashcroft", 1, 79, 73, 64, 74),
+            _batter(f"{p}-02", "Harry Whitlock", 2, 75, 70, 68, 68),
+            _batter(f"{p}-03", "Edward Pemberley", 3, 81, 66, 78, 54),
+            _batter(f"{p}-04", "Jack Thorncombe", 4, 73, 77, 62, 70),
+            _keeper(f"{p}-05", "Henry Fothergill", 5, 69, 77, 60, 78),
+            _bowler(f"{p}-06", "Charlie Radcliffe", Role.ALL_ROUNDER, 6, (66, 80, 56, 78), (59, 53, 57), BowlingStyle.MEDIUM_PACE),
+            _bowler(f"{p}-07", "Rory Kingsley", Role.ALL_ROUNDER, 7, (61, 59, 63, 59), (71, 73, 63), BowlingStyle.LEFT_ARM_SPIN),
+            _bowler(f"{p}-08", "Tom Hargreaves", Role.ALL_ROUNDER, 8, (49, 53, 50, 58), (72, 70, 70), BowlingStyle.OFF_SPIN),
+            _bowler(f"{p}-09", "Sam Wetherby", Role.BOWLER, 9, (31, 37, 35, 53), (83, 73, 85), BowlingStyle.PACE),
+            _bowler(f"{p}-10", "Alfie Cranmer", Role.BOWLER, 10, (25, 30, 30, 40), (77, 77, 75), BowlingStyle.LEG_SPIN),
+            _bowler(f"{p}-11", "Freddie Goodwin", Role.BOWLER, 11, (21, 28, 27, 35), (77, 71, 75), BowlingStyle.PACE),
+        ),
+    )  # fmt: skip
+
+
+def all_teams() -> tuple[Team, Team, Team, Team]:
+    """The four fictional sides that rotate through the endless match stream (SIM-002.5)."""
+    return indus_monsoons(), outback_falcons(), cape_strikers(), thames_royals()
+
+
 def default_teams() -> tuple[Team, Team]:
+    """The original fixture pair; kept stable so deterministic tests do not change."""
     return indus_monsoons(), outback_falcons()
 
 

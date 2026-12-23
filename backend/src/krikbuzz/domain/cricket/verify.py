@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from krikbuzz.domain.cricket.engine import start_match
 from krikbuzz.domain.cricket.errors import InvariantViolation
 from krikbuzz.domain.cricket.events import InningsCompleted, OverCompleted
-from krikbuzz.domain.cricket.generation import derive_seed, make_setup, simulate_step
+from krikbuzz.domain.cricket.generation import make_cycle_setup, simulate_step
 from krikbuzz.domain.cricket.invariants import check_invariants
 from krikbuzz.domain.cricket.state import MatchStatus, ResultType
 
@@ -42,8 +42,8 @@ class Tally:
     defend_wins: int = 0
 
 
-def _play(tally: Tally, seed: int) -> None:
-    state = start_match(make_setup(tally.matches + 1, seed)).state
+def _play(tally: Tally, root_seed: int, cycle_no: int) -> None:
+    state = start_match(make_cycle_setup(cycle_no, root_seed)).state
     while state.status is MatchStatus.LIVE:
         step = simulate_step(state)
         state = step.state
@@ -80,7 +80,7 @@ def run(matches: int, root_seed: int) -> dict[str, object]:
     started = time.perf_counter()
     for i in range(matches):
         try:
-            _play(tally, derive_seed(root_seed, i + 1))
+            _play(tally, root_seed, i + 1)
         except InvariantViolation:
             tally.invalid += 1
         except Exception:
