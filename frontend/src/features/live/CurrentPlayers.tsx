@@ -44,18 +44,18 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
 
   return (
     <section aria-label="Current batters and bowler" className="ed-card overflow-hidden">
-      <div className="grid divide-y divide-line lg:grid-cols-[1.2fr_1fr] lg:divide-x lg:divide-y-0">
+      <div className="grid divide-y divide-line xl:grid-cols-[1.2fr_1fr] xl:divide-x xl:divide-y-0">
         {/* Batters */}
         <div className="min-w-0">
-          <div className="flex items-center justify-between border-b border-line bg-surface-2 px-4 py-2 text-[11px] font-bold tracking-wider text-muted uppercase">
+          <div className="flex items-center justify-between border-b border-line bg-surface-2 px-3 py-2 text-[11px] font-bold tracking-wider text-muted uppercase sm:px-4">
             <span>At the crease</span>
-            <div className="flex items-center gap-4 tabular-nums">
+            <div className="flex items-center gap-2.5 tabular-nums sm:gap-4">
               <span className="w-7 text-right">R</span>
               <span className="w-6 text-right">B</span>
               <span className="hidden w-6 text-right sm:inline">4s</span>
               <span className="hidden w-6 text-right sm:inline">6s</span>
-              <span className="w-11 text-right">SR</span>
-              <span className="w-4" aria-hidden="true" />
+              <span className="w-10 text-right sm:w-11">SR</span>
+              <span className="w-3.5 sm:w-4" aria-hidden="true" />
             </div>
           </div>
 
@@ -79,11 +79,15 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
                     type="button"
                     aria-expanded={isOpen}
                     onClick={() => setExpandedId(isOpen ? null : b.id)}
-                    className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition hover:bg-surface-2/80"
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-surface-2/80 sm:px-4 ${
+                      b.onStrike
+                        ? 'border-l-[3px] border-l-accent pl-[9px] sm:pl-[13px]'
+                        : 'border-l-[3px] border-l-transparent pl-[9px] sm:pl-[13px]'
+                    }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-extrabold text-white shadow-xs"
+                        className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-extrabold text-white shadow-xs min-[380px]:grid"
                         style={{ backgroundColor: batPalette.secondary }}
                         aria-hidden="true"
                       >
@@ -94,7 +98,7 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
                           <span className="truncate">{b.name}</span>
                           {b.onStrike && (
                             <span
-                              className="inline-block h-2 w-2 shrink-0 rounded-full bg-accent"
+                              className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
                               title="On strike"
                               aria-label="on strike"
                             />
@@ -106,7 +110,7 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-4 text-sm tabular-nums">
+                    <div className="flex shrink-0 items-center gap-2.5 text-sm tabular-nums sm:gap-4">
                       <span className="w-7 text-right font-display text-lg font-bold text-ink">
                         {b.runs}
                       </span>
@@ -119,10 +123,10 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
                       <span className="hidden w-6 text-right text-xs text-ink-2 sm:inline">
                         {sixes ?? '–'}
                       </span>
-                      <span className="w-11 text-right text-xs font-semibold text-ink-2">
+                      <span className="w-10 text-right text-xs font-semibold text-ink-2 sm:w-11">
                         {calcSR(b.runs, b.balls)}
                       </span>
-                      <span className="w-4 text-muted">
+                      <span className="w-3.5 text-muted sm:w-4">
                         {isOpen ? <IconChevronUp /> : <IconChevron />}
                       </span>
                     </div>
@@ -156,14 +160,14 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
 
         {/* Bowler */}
         <div className="min-w-0">
-          <div className="flex items-center justify-between border-b border-line bg-surface-2 px-4 py-2 text-[11px] font-bold tracking-wider text-muted uppercase">
+          <div className="flex items-center justify-between border-b border-line bg-surface-2 px-3 py-2 text-[11px] font-bold tracking-wider text-muted uppercase sm:px-4">
             <span>Bowling</span>
-            <div className="flex items-center gap-2.5 tabular-nums">
+            <div className="flex items-center gap-2 tabular-nums sm:gap-2.5">
               <span className="w-7 text-right">O</span>
               <span className="w-6 text-right">R</span>
               <span className="w-5 text-right">W</span>
-              <span className="w-11 text-right">Econ</span>
-              <span className="w-4" aria-hidden="true" />
+              <span className="w-10 text-right sm:w-11">Econ</span>
+              <span className="w-3.5 sm:w-4" aria-hidden="true" />
             </div>
           </div>
 
@@ -177,11 +181,11 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
                     type="button"
                     aria-expanded={isOpen}
                     onClick={() => setExpandedId(isOpen ? null : `bowler-${bw.name}`)}
-                    className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition hover:bg-surface-2/80"
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-surface-2/80 sm:px-4"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-extrabold text-white shadow-xs"
+                        className="hidden h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-extrabold text-white shadow-xs min-[380px]:grid"
                         style={{ backgroundColor: bowlPalette.secondary }}
                         aria-hidden="true"
                       >
@@ -193,7 +197,7 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2.5 text-sm tabular-nums">
+                    <div className="flex shrink-0 items-center gap-2 text-sm tabular-nums sm:gap-2.5">
                       <span className="w-7 text-right text-xs font-medium text-ink-2">
                         {bw.overs}
                       </span>
@@ -203,10 +207,10 @@ export function CurrentPlayers({ view }: { view: LiveView }) {
                       <span className="w-5 text-right font-display text-lg font-bold text-ink">
                         {bw.wickets}
                       </span>
-                      <span className="w-11 text-right text-xs font-semibold text-ink-2">
+                      <span className="w-10 text-right text-xs font-semibold text-ink-2 sm:w-11">
                         {calcEcon(bw.runs, bw.overs)}
                       </span>
-                      <span className="w-4 text-muted">
+                      <span className="w-3.5 text-muted sm:w-4">
                         {isOpen ? <IconChevronUp /> : <IconChevron />}
                       </span>
                     </div>

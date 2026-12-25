@@ -5,6 +5,7 @@ import {
   Cell,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -104,7 +105,7 @@ export function buildPhaseStats(inn: ScorecardInnings): Array<{
   ];
   return defs
     .map((d) => {
-      const slice = overs.filter((o) => o.over >= d.min && o.over <= d.max);
+      const slice = overs.filter((o) => o.over >= d.min && o.over <= d.max && o.legalBalls > 0);
       return {
         label: d.label,
         range: d.range,
@@ -123,9 +124,11 @@ export function buildPhaseStats(inn: ScorecardInnings): Array<{
 export function MatchAnalytics({
   view,
   compact = false,
+  showPhaseBreakdown = true,
 }: {
   view: LiveView | null;
   compact?: boolean;
+  showPhaseBreakdown?: boolean;
 }) {
   const inningsList = view?.scorecard?.innings ?? [];
   const activeInn =
@@ -149,6 +152,17 @@ export function MatchAnalytics({
   const breakdown = buildScoringBreakdown(activeInn);
   const phases = buildPhaseStats(activeInn);
   const totalRuns = activeInn.runs;
+  const boundaryRuns = breakdown
+    .filter((b) => b.label === 'Fours' || b.label === 'Sixes')
+    .reduce((acc, b) => acc + b.runs, 0);
+  const boundaryPct = totalRuns > 0 ? Math.round((boundaryRuns / totalRuns) * 100) : 0;
+  const runningPct =
+    totalRuns > 0
+      ? Math.round(
+          ((breakdown.find((b) => b.label.startsWith('Running'))?.runs ?? 0) / totalRuns) * 100,
+        )
+      : 0;
+  const target = view.target !== null && view.target > 0 ? view.target : null;
 
   const inn1 = inningsList.find((i) => i.number === 1);
   const inn2 = inningsList.find((i) => i.number === 2);
@@ -157,6 +171,11 @@ export function MatchAnalytics({
   const p2 = getTeamPalette(inn2?.battingTeam.id ?? 'tha');
 
   const maxBar = Math.max(12, ...manhattan.map((m) => m.runs));
+  const wormMaxY = Math.max(
+    target ? target + 8 : 0,
+    12,
+    ...worm.map((w) => Math.max(w.inn1 ?? 0, w.inn2 ?? 0)),
+  );
 
   return (
     <section aria-label="Match analytics" className="space-y-4">
@@ -195,6 +214,25 @@ export function MatchAnalytics({
             >
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={manhattan} margin={{ top: 14, right: 6, left: -18, bottom: 0 }}>
+                  <defs>
+                    <pattern
+                      id="kb-partial-stripe"
+                      width="6"
+                      height="6"
+                      patternUnits="userSpaceOnUse"
+                      patternTransform="rotate(45)"
+                    >
+                      <rect width="6" height="6" fill={pActive.primary} fillOpacity={0.35} />
+                      <line
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="6"
+                        stroke={pActive.primary}
+                        strokeWidth="2.5"
+                      />
+                    </pattern>
+                  </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--kb-line)" vertical={false} />
                   <XAxis
                     dataKey="over"
@@ -252,10 +290,10 @@ export function MatchAnalytics({
                     {manhattan.map((row) => (
                       <Cell
                         key={row.overNo}
-                        fill={pActive.primary}
-                        fillOpacity={row.complete ? 0.92 : 0.55}
+                        fill={row.complete ? pActive.primary : 'url(#kb-partial-stripe)'}
+                        fillOpacity={row.complete ? 0.94 : 1}
                         stroke={row.complete ? 'none' : pActive.primary}
-                        strokeDasharray={row.complete ? undefined : '4 2'}
+                        strokeWidth={row.complete ? 0 : 1}
                       />
                     ))}
                   </Bar>
@@ -316,11 +354,27 @@ export function MatchAnalytics({
                     tickLine={false}
                   />
                   <YAxis
+                    domain={[0, wormMaxY]}
                     allowDecimals={false}
                     tick={{ fontSize: 11, fill: 'var(--kb-muted)' }}
                     axisLine={false}
                     tickLine={false}
                   />
+                  {target !== null && (
+                    <ReferenceLine
+                      y={target}
+                      stroke="#C8F53B"
+                      strokeWidth={1.5}
+                      strokeDasharray="5 4"
+                      label={{
+                        value: `Target ${target}`,
+                        position: 'insideTopRight',
+                        fill: 'var(--kb-ink-2)',
+                        fontSize: 10,
+                        fontWeight: 700,
+                      }}
+                    />
+                  )}
                   <Tooltip
                     contentStyle={{
                       backgroundColor: 'var(--kb-surface)',
@@ -425,9 +479,16 @@ export function MatchAnalytics({
       {/* PRIORITY C: Exact Scoring Breakdown (sums to 100% of total runs) */}
       <div className="ed-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold tracking-tight text-ink">
-            Scoring breakdown · {activeInn.battingTeam.code}
-          </h2>
+          <div>
+            <h2 className="text-sm font-bold tracking-tight text-ink">
+              Scoring breakdown · {activeInn.battingTeam.code}
+            </h2>
+            <p className="text-[11px] font-medium text-muted tabular-nums">
+              {totalRuns > 0
+                ? `${boundaryPct}% from boundaries · ${runningPct}% running between wickets`
+                : 'Runs breakdown updates with each delivery'}
+            </p>
+          </div>
           <span className="text-xs font-semibold text-ink-2 tabular-nums">
             {totalRuns} total run{totalRuns === 1 ? '' : 's'}
           </span>
@@ -471,7 +532,7 @@ export function MatchAnalytics({
       </div>
 
       {/* Phase breakdown (Powerplay / Middle / Death — real overByOver sums only) */}
-      {phases.length > 0 && (
+      {showPhaseBreakdown && phases.length > 0 && (
         <div className="ed-card p-4">
           <h2 className="text-sm font-bold tracking-tight text-ink">
             Phase breakdown · {activeInn.battingTeam.code}
