@@ -391,7 +391,8 @@ async def test_server_shutdown_closes_sockets_with_service_restart(
         ws = await server.connect().__aenter__()
         await collect(ws, "replay_complete")
     with pytest.raises(websockets.ConnectionClosed) as closed:
-        await asyncio.wait_for(ws.recv(), 5)
+        while True:
+            await asyncio.wait_for(ws.recv(), 5)
     assert closed.value.rcvd is not None and closed.value.rcvd.code == 1012
 
 
