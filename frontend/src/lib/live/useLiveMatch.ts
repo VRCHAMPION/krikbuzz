@@ -105,7 +105,7 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
         const snapshot = await apiGet<Snapshot>(`/api/matches/${matchId}`, abort.signal);
         if (disposed) return false;
         const { view: next, outcome } = mergeSnapshot(viewRef.current, snapshot, { force });
-        if (outcome === 'accepted') publish(next);
+        if (outcome === 'accepted' || next !== viewRef.current) publish(next);
         setError(null);
         return true;
       } catch {
@@ -175,11 +175,20 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
         case 'ball': {
           const current = viewRef.current;
           if (!current) return;
-          const result = applyBall(current, frame as unknown as Ball);
+          const b = frame as unknown as Ball;
+          const result = applyBall(current, b);
           if (result.outcome === 'gap') return reconnect();
           if (result.outcome === 'applied') {
             publish(result.view);
-            if (result.view.needsSnapshot) void loadSnapshot();
+            const overEnded = b.isLegal && b.scoreAfter.legalBalls % 6 === 0;
+            if (
+              result.view.needsSnapshot ||
+              b.wicket !== null ||
+              b.inningsEnd !== null ||
+              overEnded
+            ) {
+              void loadSnapshot();
+            }
           }
           return;
         }
