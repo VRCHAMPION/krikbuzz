@@ -46,7 +46,7 @@ function mockBackend(replies: Record<string, Reply>) {
 
 function renderApp() {
   const client = new QueryClient();
-  const router = createMemoryRouter(appRoutes, { initialEntries: ['/'] });
+  const router = createMemoryRouter(appRoutes, { initialEntries: ['/status'] });
   return render(
     <QueryClientProvider client={client}>
       <AuthProvider>
@@ -68,10 +68,10 @@ afterEach(() => {
 });
 
 describe('StatusPage', () => {
-  it('renders the product name and a skip link', async () => {
+  it('renders the diagnostics heading and a skip link', async () => {
     mockBackend(OK);
     renderApp();
-    expect(screen.getByRole('heading', { name: 'Krikbuzz Live' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'System Diagnostics' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /skip to main content/i })).toBeInTheDocument();
     expect(await screen.findByText('Connected')).toBeInTheDocument();
   });
