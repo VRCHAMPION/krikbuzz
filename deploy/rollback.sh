@@ -1,29 +1,46 @@
 #!/usr/bin/env bash
-# Roll back backend and Caddy edge containers to the previous tagged image.
-# Does NOT run destructive database downgrades automatically; warns operators to verify schema compatibility.
+# Roll back backend and Caddy edge containers to the previous tagged or pinned image.
+# Intentionally skips destructive database downgrades; warns if schema compatibility needs review.
 #
-# Usage: ./deploy/rollback.sh [--to <image-tag>] [--scale]
+# Usage: ./deploy/rollback.sh [--mode self-hosted|extdb|extdb-scale] [--to TAG] [--backend-image REF --edge-image REF] [--scale]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-COMPOSE_FILE="${COMPOSE_FILE:-${ROOT_DIR}/compose.prod.yaml}"
 ENV_FILE="${ENV_FILE:-${ROOT_DIR}/.env.production}"
+# shellcheck source=common.sh
+source "${SCRIPT_DIR}/common.sh"
+
+MODE_ARG=""
 TARGET_TAG=""
-SCALE=false
+BACKEND_REF=""
+EDGE_REF=""
+LEGACY_SCALE=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --mode)
+      MODE_ARG="${2:-}"
+      shift 2
+      ;;
     --to)
       TARGET_TAG="${2:-}"
       shift 2
       ;;
+    --backend-image)
+      BACKEND_REF="${2:-}"
+      shift 2
+      ;;
+    --edge-image)
+      EDGE_REF="${2:-}"
+      shift 2
+      ;;
     --scale)
-      SCALE=true
+      LEGACY_SCALE=true
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 [--to TAG] [--scale]"
+      echo "Usage: $0 [--mode self-hosted|extdb|extdb-scale] [--to TAG] [--backend-image REF --edge-image REF] [--scale]"
       exit 0
       ;;
     *)
@@ -33,48 +50,58 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "${TARGET_TAG}" ]]; then
-  if [[ -f "${SCRIPT_DIR}/.prev_tag" ]]; then
+if [[ ! -f "${ENV_FILE}" ]]; then
+  echo "ERROR: missing ${ENV_FILE}" >&2
+  exit 1
+fi
+
+MODE="$(resolve_mode "${MODE_ARG:-$(get_env_val "${ENV_FILE}" DEPLOY_MODE)}")"
+
+if [[ -z "${BACKEND_REF}" || -z "${EDGE_REF}" ]]; then
+  if [[ -n "${TARGET_TAG}" ]]; then
+    BACKEND_REF="krikbuzz-backend:${TARGET_TAG}"
+    EDGE_REF="krikbuzz-edge:${TARGET_TAG}"
+  elif [[ -f "${SCRIPT_DIR}/.prev_backend_image" && -f "${SCRIPT_DIR}/.prev_edge_image" ]]; then
+    BACKEND_REF="$(cat "${SCRIPT_DIR}/.prev_backend_image")"
+    EDGE_REF="$(cat "${SCRIPT_DIR}/.prev_edge_image")"
+  elif [[ -f "${SCRIPT_DIR}/.prev_tag" ]]; then
     TARGET_TAG="$(cat "${SCRIPT_DIR}/.prev_tag")"
+    BACKEND_REF="krikbuzz-backend:${TARGET_TAG}"
+    EDGE_REF="krikbuzz-edge:${TARGET_TAG}"
   else
-    echo "ERROR: no previous tag found in ${SCRIPT_DIR}/.prev_tag. Pass --to <tag>." >&2
+    echo "ERROR: no previous image record found. Pass --to <tag> or --backend-image/--edge-image." >&2
     exit 1
   fi
 fi
 
-if ! docker image inspect "krikbuzz-backend:${TARGET_TAG}" >/dev/null 2>&1; then
-  echo "ERROR: image krikbuzz-backend:${TARGET_TAG} is not present locally." >&2
-  exit 1
-fi
-if ! docker image inspect "krikbuzz-edge:${TARGET_TAG}" >/dev/null 2>&1; then
-  echo "ERROR: image krikbuzz-edge:${TARGET_TAG} is not present locally." >&2
-  exit 1
-fi
+for img in "${BACKEND_REF}" "${EDGE_REF}"; do
+  if ! docker image inspect "${img}" >/dev/null 2>&1; then
+    echo "ERROR: rollback image is not present locally: ${img}" >&2
+    exit 1
+  fi
+done
 
-COMPOSE_ARGS=(-f "${COMPOSE_FILE}" --env-file "${ENV_FILE}")
-if [[ "${SCALE}" == "true" ]]; then
-  COMPOSE_ARGS+=(--profile scale)
-fi
+build_compose_args "${ROOT_DIR}" "${ENV_FILE}" "${MODE}" "${LEGACY_SCALE}"
 
 echo "==> NOTE: Automatic database schema downgrades are intentionally skipped."
-echo "    Ensure Alembic migrations are backward-compatible with krikbuzz-backend:${TARGET_TAG}."
-echo "==> Rolling back to IMAGE_TAG=${TARGET_TAG}..."
+echo "    Confirm Alembic migrations are backward-compatible with ${BACKEND_REF}."
+echo "==> Rolling back (mode=${MODE}) to backend=${BACKEND_REF}, edge=${EDGE_REF}..."
 
-export IMAGE_TAG="${TARGET_TAG}"
+export BACKEND_IMAGE="${BACKEND_REF}"
+export EDGE_IMAGE="${EDGE_REF}"
+export IMAGE_TAG="${TARGET_TAG:-rollback}"
+
 docker compose "${COMPOSE_ARGS[@]}" up -d --wait --no-build --remove-orphans backend caddy
-if [[ "${SCALE}" == "true" ]]; then
+if [[ "${LEGACY_SCALE}" == "true" || "${MODE}" == "extdb-scale" ]]; then
   docker compose "${COMPOSE_ARGS[@]}" up -d --wait --no-build backend-2
 fi
 
-SITE_ADDRESS="$(grep -E '^SITE_ADDRESS=' "${ENV_FILE}" | tail -n 1 | cut -d '=' -f 2- | tr -d '\r' || true)"
-HTTP_PORT="$(grep -E '^HTTP_PORT=' "${ENV_FILE}" | tail -n 1 | cut -d '=' -f 2- | tr -d '\r' || true)"
-HTTP_PORT="${HTTP_PORT:-80}"
-if [[ "${SITE_ADDRESS}" == ":80" || "${SITE_ADDRESS}" == http://* ]]; then
-  BASE_URL="http://127.0.0.1:${HTTP_PORT}"
-else
-  BASE_URL="https://${SITE_ADDRESS}"
-fi
+BASE_URL="$(compute_base_url "${ENV_FILE}")"
+ENV_FILE="${ENV_FILE}" "${SCRIPT_DIR}/verify.sh" --mode "${MODE}" --url "${BASE_URL}"
 
-"${SCRIPT_DIR}/verify.sh" --url "${BASE_URL}"
-echo "${TARGET_TAG}" > "${SCRIPT_DIR}/.current_tag"
-echo "==> Rollback to ${TARGET_TAG} complete."
+echo "${BACKEND_REF}" > "${SCRIPT_DIR}/.current_backend_image"
+echo "${EDGE_REF}" > "${SCRIPT_DIR}/.current_edge_image"
+if [[ -n "${TARGET_TAG}" ]]; then
+  echo "${TARGET_TAG}" > "${SCRIPT_DIR}/.current_tag"
+fi
+echo "==> Rollback complete."

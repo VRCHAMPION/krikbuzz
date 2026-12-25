@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
 # Post-deploy smoke & contract verification for Krikbuzz Live.
-# Checks container health, API contracts, SPA vs 404 boundaries, headers, and optional WS handshake.
+# Checks service layout for the active mode, routes, content types, security headers, and WS upgrade.
 #
-# Usage: ./deploy/verify.sh [--url https://krikbuzz.krrishbhanushali.tech] [--skip-compose]
+# Usage: ./deploy/verify.sh [--mode self-hosted|extdb|extdb-scale] [--url BASE_URL] [--skip-compose]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-COMPOSE_FILE="${COMPOSE_FILE:-${ROOT_DIR}/compose.prod.yaml}"
 ENV_FILE="${ENV_FILE:-${ROOT_DIR}/.env.production}"
+# shellcheck source=common.sh
+source "${SCRIPT_DIR}/common.sh"
+
+MODE_ARG=""
 BASE_URL=""
 SKIP_COMPOSE=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --mode)
+      MODE_ARG="${2:-}"
+      shift 2
+      ;;
     --url)
       BASE_URL="${2:-}"
       shift 2
@@ -23,7 +30,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 [--url BASE_URL] [--skip-compose]"
+      echo "Usage: $0 [--mode self-hosted|extdb|extdb-scale] [--url BASE_URL] [--skip-compose]"
       exit 0
       ;;
     *)
@@ -32,6 +39,13 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+MODE="self-hosted"
+if [[ -n "${MODE_ARG}" ]]; then
+  MODE="$(resolve_mode "${MODE_ARG}")"
+elif [[ -f "${ENV_FILE}" ]]; then
+  MODE="$(resolve_mode "$(get_env_val "${ENV_FILE}" DEPLOY_MODE)")"
+fi
 
 if [[ -z "${BASE_URL}" ]]; then
   BASE_URL="https://krikbuzz.krrishbhanushali.tech"
@@ -44,8 +58,22 @@ fail() {
 }
 
 if [[ "${SKIP_COMPOSE}" == "false" && -f "${ENV_FILE}" ]]; then
-  echo "==> Checking Compose service status..."
-  docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" ps
+  build_compose_args "${ROOT_DIR}" "${ENV_FILE}" "${MODE}" false
+  echo "==> Checking Compose service status (mode=${MODE})..."
+  docker compose "${COMPOSE_ARGS[@]}" ps
+  services="$(docker compose "${COMPOSE_ARGS[@]}" ps --services)"
+  if [[ "${MODE}" == "extdb" || "${MODE}" == "extdb-scale" ]]; then
+    if echo "${services}" | grep -qx "postgres"; then
+      fail "Local postgres service must not run in mode=${MODE}"
+    fi
+    echo "  OK  No local postgres container in mode=${MODE}"
+  fi
+  if [[ "${MODE}" == "extdb" ]]; then
+    if echo "${services}" | grep -qx "redis"; then
+      fail "Redis service must not run in single-instance extdb mode"
+    fi
+    echo "  OK  No redis container in single-instance extdb mode"
+  fi
 fi
 
 check_status() {
@@ -124,4 +152,4 @@ else
   echo "  SKIP python3 not installed; skipping WebSocket handshake check"
 fi
 
-echo "==> Verification passed for ${BASE_URL}."
+echo "==> Verification passed for ${BASE_URL} (mode=${MODE})."
