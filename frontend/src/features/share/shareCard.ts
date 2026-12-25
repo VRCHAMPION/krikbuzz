@@ -14,6 +14,7 @@ export interface ShareSnapshot {
   battingTeamId: string;
   battingTeamName: string;
   battingTeamCode: string;
+  opponentId: string;
   opponentName: string;
   opponentCode: string;
   runs: number;
@@ -70,6 +71,7 @@ export function captureShareSnapshot(view: LiveView, domainLabel?: string): Shar
     battingTeamId: view.battingTeam.id,
     battingTeamName: view.battingTeam.name,
     battingTeamCode: view.battingTeam.code,
+    opponentId: opp.id,
     opponentName: opp.name,
     opponentCode: opp.code,
     runs: view.runs,
@@ -142,49 +144,80 @@ export function renderShareCardCanvas(
   if (!ctx) return;
 
   const palette = getTeamPalette(snap.battingTeamId);
+  const oppPalette = getTeamPalette(snap.opponentId);
   const pad = format === 'landscape' ? 56 : 64;
 
   // Broadcast dark stadium gradient background
   const bg = ctx.createLinearGradient(0, 0, width, height);
-  bg.addColorStop(0, '#071128');
-  bg.addColorStop(0.55, '#0B1736');
-  bg.addColorStop(1, '#102247');
+  bg.addColorStop(0, '#071026');
+  bg.addColorStop(0.5, '#0B1736');
+  bg.addColorStop(1, '#12264F');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle team-color radial accent glow
-  const glow = ctx.createRadialGradient(
-    width * 0.2,
-    height * 0.35,
-    30,
-    width * 0.2,
-    height * 0.35,
-    width * 0.55,
+  // Dual team-color radial accent glows
+  const glowL = ctx.createRadialGradient(
+    width * 0.14,
+    height * 0.36,
+    24,
+    width * 0.14,
+    height * 0.36,
+    width * 0.5,
   );
-  glow.addColorStop(0, palette.heroGlow);
-  glow.addColorStop(1, 'rgba(11, 23, 54, 0)');
-  ctx.fillStyle = glow;
+  glowL.addColorStop(0, palette.heroGlow);
+  glowL.addColorStop(1, 'rgba(11, 23, 54, 0)');
+  ctx.fillStyle = glowL;
   ctx.fillRect(0, 0, width, height);
+
+  const glowR = ctx.createRadialGradient(
+    width * 0.88,
+    height * 0.34,
+    24,
+    width * 0.88,
+    height * 0.34,
+    width * 0.45,
+  );
+  glowR.addColorStop(0, oppPalette.heroGlow);
+  glowR.addColorStop(1, 'rgba(11, 23, 54, 0)');
+  ctx.fillStyle = glowR;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle cricket oval & seam vector geometry
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(width / 2, height * 0.92, width * 0.46, height * 0.44, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(200, 245, 59, 0.10)';
+  ctx.setLineDash([8, 10]);
+  ctx.beginPath();
+  ctx.ellipse(width / 2, height * 0.92, width * 0.28, height * 0.26, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 
   // Header brand + simulated badge
   roundRect(ctx, pad, pad, 50, 50, 12);
   ctx.fillStyle = '#152A54';
   ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 30px sans-serif';
+  ctx.font = '800 30px "Barlow Condensed", sans-serif';
   ctx.textBaseline = 'middle';
-  ctx.fillText('K', pad + 15, pad + 26);
+  ctx.fillText('K', pad + 17, pad + 26);
   ctx.beginPath();
-  ctx.arc(pad + 37, pad + 14, 6, 0, Math.PI * 2);
+  ctx.arc(pad + 37, pad + 14, 5.5, 0, Math.PI * 2);
   ctx.fillStyle = '#C8F53B';
   ctx.fill();
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 28px sans-serif';
+  ctx.font = '800 32px "Barlow Condensed", sans-serif';
   ctx.fillText('KRIKBUZZ LIVE', pad + 66, pad + 26);
 
   const badgeText = 'SIMULATED MATCH';
-  ctx.font = '700 16px sans-serif';
+  ctx.font = '700 15px "Plus Jakarta Sans Variable", sans-serif';
   const bw = ctx.measureText(badgeText).width + 28;
   roundRect(ctx, width - pad - bw, pad + 8, bw, 34, 17);
   ctx.fillStyle = 'rgba(200, 245, 59, 0.14)';
@@ -197,7 +230,7 @@ export function renderShareCardCanvas(
 
   // Match title & score card block
   const cardY = pad + 88;
-  const cardH = format === 'landscape' ? 320 : 520;
+  const cardH = format === 'landscape' ? 326 : 540;
   roundRect(ctx, pad, cardY, width - pad * 2, cardH, 28);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
   ctx.fill();
@@ -205,53 +238,86 @@ export function renderShareCardCanvas(
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Team crest circle
-  const crestX = pad + 44;
-  const crestY = cardY + 52;
-  ctx.beginPath();
-  ctx.arc(crestX + 36, crestY + 36, 36, 0, Math.PI * 2);
-  ctx.fillStyle = palette.primary;
-  ctx.fill();
-  ctx.strokeStyle = '#C8F53B';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 24px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(snap.battingTeamCode.slice(0, 3), crestX + 36, crestY + 37);
-  ctx.textAlign = 'left';
+  // Helper to draw stylized geometric shield crest for both teams
+  const drawShieldCrest = (
+    cx: number,
+    cy: number,
+    r: number,
+    color: string,
+    rim: string,
+    code: string,
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx + r * 0.88, cy - r * 0.62);
+    ctx.lineTo(cx + r * 0.78, cy + r * 0.12);
+    ctx.quadraticCurveTo(cx + r * 0.6, cy + r * 0.72, cx, cy + r);
+    ctx.quadraticCurveTo(cx - r * 0.6, cy + r * 0.72, cx - r * 0.78, cy + r * 0.12);
+    ctx.lineTo(cx - r * 0.88, cy - r * 0.62);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 ${Math.round(r * 0.56)}px "Barlow Condensed", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(code.slice(0, 3).toUpperCase(), cx, cy + 2);
+    ctx.textAlign = 'left';
+  };
+
+  // Batting crest + opponent crest paired neatly
+  const crestCx = pad + 82;
+  const crestCy = cardY + 88;
+  drawShieldCrest(crestCx, crestCy, 40, palette.primary, '#C8F53B', snap.battingTeamCode);
+  if (snap.opponentCode !== snap.battingTeamCode || snap.opponentId !== snap.battingTeamId) {
+    const oppCx = width - pad - 82;
+    drawShieldCrest(
+      oppCx,
+      crestCy,
+      34,
+      oppPalette.primary,
+      'rgba(255,255,255,0.65)',
+      snap.opponentCode,
+    );
+  }
 
   // Team name & vs opponent
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 38px sans-serif';
-  ctx.fillText(fitText(ctx, snap.battingTeamName, width - pad * 2 - 190), crestX + 94, crestY + 24);
-  ctx.fillStyle = '#9FB1D4';
-  ctx.font = '600 22px sans-serif';
+  ctx.font = '800 36px "Plus Jakarta Sans Variable", sans-serif';
+  ctx.fillText(fitText(ctx, snap.battingTeamName, width - pad * 2 - 280), pad + 142, cardY + 72);
+  ctx.fillStyle = '#A8B9D6';
+  ctx.font = '600 21px "Plus Jakarta Sans Variable", sans-serif';
   ctx.fillText(
     fitText(
       ctx,
       `vs ${snap.opponentName} · Match ${snap.cycle} · Inn ${snap.innings}`,
-      width - pad * 2 - 190,
+      width - pad * 2 - 280,
     ),
-    crestX + 94,
-    crestY + 58,
+    pad + 142,
+    cardY + 108,
   );
 
   // Huge broadcast score
-  const scoreY = format === 'landscape' ? cardY + 190 : cardY + 230;
+  const scoreY = format === 'landscape' ? cardY + 206 : cardY + 246;
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = format === 'landscape' ? '900 112px sans-serif' : '900 128px sans-serif';
+  ctx.font =
+    format === 'landscape'
+      ? '800 132px "Barlow Condensed", sans-serif'
+      : '800 156px "Barlow Condensed", sans-serif';
   const scoreStr = `${snap.runs}/${snap.wickets}`;
   ctx.fillText(scoreStr, pad + 44, scoreY);
   const sw = ctx.measureText(scoreStr).width;
   ctx.fillStyle = '#C8F53B';
-  ctx.font = '700 34px sans-serif';
-  ctx.fillText(`(${snap.overs} ov)`, pad + 64 + sw, scoreY + 14);
+  ctx.font = '700 38px "Barlow Condensed", sans-serif';
+  ctx.fillText(`(${snap.overs} ov)`, pad + 64 + sw, scoreY + 18);
 
   // Status / result line
-  const statusY = format === 'landscape' ? cardY + 266 : cardY + 340;
+  const statusY = format === 'landscape' ? cardY + 278 : cardY + 356;
   ctx.fillStyle = snap.resultText ? '#C8F53B' : '#DCE7FF';
-  ctx.font = '700 26px sans-serif';
+  ctx.font = '700 25px "Plus Jakarta Sans Variable", sans-serif';
   ctx.fillText(fitText(ctx, snap.statusLine, width - pad * 2 - 88), pad + 44, statusY);
 
   // Performers strip (square has generous vertical room; landscape places below)

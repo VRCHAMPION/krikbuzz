@@ -47,7 +47,20 @@ function ShareScorecardDialogInner({
 
   useEffect(() => {
     if (!canvasRef.current) return;
-    renderShareCardCanvas(canvasRef.current, frozenSnap, format);
+    const canvas = canvasRef.current;
+    renderShareCardCanvas(canvas, frozenSnap, format);
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      let active = true;
+      void document.fonts.ready.then(() => {
+        if (active && canvasRef.current === canvas) {
+          renderShareCardCanvas(canvas, frozenSnap, format);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+    return undefined;
   }, [frozenSnap, format]);
 
   const isBehindLive = liveSeq > frozenSnap.lastApplied;

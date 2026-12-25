@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Bell, BellOff, Trash2, X } from 'lucide-react';
 import type { InAppToast, useNotifications } from './useNotifications';
 
@@ -83,6 +83,7 @@ export function NotificationSettingsDialog({
   onClearOffline: () => Promise<void>;
 }) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const {
     settings,
     permission,
@@ -202,8 +203,8 @@ export function NotificationSettingsDialog({
                 <p className="font-bold text-ink">Background Web Push</p>
                 <p className="text-[11px] text-muted">
                   {serverPushAvailable
-                    ? 'Delivered via browser push service even when closed.'
-                    : 'Server push keys are not configured yet (local build).'}
+                    ? 'Receive alerts even when Krikbuzz is closed.'
+                    : 'Background notifications are unavailable in this environment.'}
                 </p>
               </div>
               <button
@@ -279,14 +280,39 @@ export function NotificationSettingsDialog({
         )}
 
         <div className="mt-3 border-t border-line pt-3">
-          <button
-            type="button"
-            onClick={() => void onClearOffline()}
-            className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-2 px-3 text-xs font-bold text-ink-2 hover:border-bad/60 hover:text-bad"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Remove saved offline match data
-          </button>
+          {confirmClear ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-xs">
+              <span className="font-semibold text-bad">Remove saved match data?</span>
+              <div className="flex shrink-0 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="rounded-lg border border-line-strong bg-surface px-2.5 py-1 font-semibold text-ink"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmClear(false);
+                    void onClearOffline();
+                  }}
+                  className="rounded-lg bg-bad px-2.5 py-1 font-bold text-white"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-2 px-3 text-xs font-bold text-ink-2 hover:border-bad/60 hover:text-bad"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Remove saved offline match data
+            </button>
+          )}
         </div>
       </div>
     </div>
