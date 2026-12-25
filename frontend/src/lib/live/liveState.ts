@@ -41,6 +41,9 @@ export interface Ball {
   seq: number;
   cycle: number;
   innings: number;
+  over?: number;
+  ballInOver?: number;
+  legalBallsInOver?: number;
   label: string;
   isLegal: boolean;
   battingTeam: TeamRef;
@@ -62,6 +65,14 @@ export interface Ball {
   commentary?: string | null;
   commentaryStatus?: CommentaryStatus;
   timestamp: string;
+}
+
+export interface OverByOverPoint {
+  over: number;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  complete: boolean;
 }
 
 export interface ScorecardBatterRow {
@@ -102,6 +113,7 @@ export interface ScorecardInnings {
   extras: { wides: number; noBalls: number; byes: number; legByes: number; total: number };
   fallOfWickets: Array<{ wicket: number; runs: number; overs: string; batter: string }>;
   bowling: ScorecardBowlerRow[];
+  overByOver?: OverByOverPoint[];
 }
 
 export interface MatchScorecard {
@@ -112,6 +124,9 @@ export interface RecentBall {
   seq: number;
   label: string;
   innings?: number;
+  over?: number;
+  legalBallsInOver?: number;
+  isLegal?: boolean;
   text: string;
   extraType?: string;
   totalRuns?: number;
@@ -269,6 +284,203 @@ export function deliveryText(item: {
 
 export function rate(runs: number, legalBalls: number): number | null {
   return legalBalls > 0 ? Math.round((runs * 6 * 100) / legalBalls) / 100 : null;
+}
+
+export function oversDisplay(legalBalls: number): string {
+  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+}
+
+export function strikeRate(runs: number, balls: number): number | null {
+  return balls > 0 ? Math.round((runs * 100 * 100) / balls) / 100 : null;
+}
+
+function ballOverNumber(ball: Pick<Ball, 'over' | 'label'>): number {
+  if (typeof ball.over === 'number' && ball.over >= 1) return ball.over;
+  const raw = Number(ball.label.split('.')[0]);
+  return Number.isFinite(raw) ? raw + 1 : 1;
+}
+
+/**
+ * Atomically projects one committed delivery onto the current-innings scorecard so that hero
+ * scoreboard, batting/bowling cards, extras, fall of wickets, and over-by-over analytics share
+ * the exact same delivery sequence. Returns null if the delivery belongs to an innings not yet
+ * present in the scorecard (requiring a fresh server snapshot).
+ */
+export function projectBallIntoScorecard(
+  scorecard: MatchScorecard,
+  ball: Ball,
+): MatchScorecard | null {
+  const innIdx = scorecard.innings.findIndex((i) => i.number === ball.innings);
+  if (innIdx === -1) return null;
+
+  const targetInn = scorecard.innings[innIdx]!;
+  const extraRuns = ball.extras.runs;
+  const nextExtras = {
+    wides: targetInn.extras.wides + (ball.extras.type === 'wide' ? extraRuns : 0),
+    noBalls: targetInn.extras.noBalls + (ball.extras.type === 'no_ball' ? extraRuns : 0),
+    byes: targetInn.extras.byes + (ball.extras.type === 'bye' ? extraRuns : 0),
+    legByes: targetInn.extras.legByes + (ball.extras.type === 'leg_bye' ? extraRuns : 0),
+    total: 0,
+  };
+  nextExtras.total = nextExtras.wides + nextExtras.noBalls + nextExtras.byes + nextExtras.legByes;
+
+  // --- batting & yetToBat ---------------------------------------------------------------
+  let nextBatting = targetInn.batting.slice();
+  let nextYetToBat = targetInn.yetToBat.slice();
+
+  const ensureBatter = (person: Person): number => {
+    const existing = nextBatting.findIndex((r) => r.id === person.id);
+    if (existing !== -1) return existing;
+    nextYetToBat = nextYetToBat.filter((p) => p.id !== person.id);
+    nextBatting.push({
+      id: person.id,
+      name: person.name,
+      status: 'at_crease',
+      dismissal: null,
+      runs: 0,
+      balls: 0,
+      fours: 0,
+      sixes: 0,
+      strikeRate: null,
+    });
+    return nextBatting.length - 1;
+  };
+
+  if (ball.batter) {
+    const bi = ensureBatter(ball.batter);
+    const prev = nextBatting[bi]!;
+    const faced = ball.extras.type !== 'wide';
+    const nextRuns = prev.runs + ball.runsOffBat;
+    const nextBalls = prev.balls + (faced ? 1 : 0);
+    nextBatting[bi] = {
+      ...prev,
+      runs: nextRuns,
+      balls: nextBalls,
+      fours: prev.fours + (ball.boundary === 4 && ball.runsOffBat === 4 ? 1 : 0),
+      sixes: prev.sixes + (ball.boundary === 6 && ball.runsOffBat === 6 ? 1 : 0),
+      strikeRate: strikeRate(nextRuns, nextBalls),
+    };
+  }
+
+  let nextFow = targetInn.fallOfWickets;
+  if (ball.wicket) {
+    const out = ball.wicket.playerOut;
+    const oi = ensureBatter(out);
+    nextBatting[oi] = {
+      ...nextBatting[oi]!,
+      status: 'out',
+      dismissal: ball.wicket.text ?? nextBatting[oi]!.dismissal,
+    };
+    const wktNo = ball.scoreAfter.wickets;
+    if (!nextFow.some((f) => f.wicket === wktNo)) {
+      nextFow = [
+        ...nextFow,
+        {
+          wicket: wktNo,
+          runs: ball.scoreAfter.runs,
+          overs: ball.scoreAfter.overs,
+          batter: out.name,
+        },
+      ];
+    }
+  }
+
+  // Reconcile crease batters (runs/balls and newcomer promotion) from authoritative payload.
+  for (const b of [ball.crease.striker, ball.crease.nonStriker]) {
+    if (!b) continue;
+    const idx = ensureBatter(b);
+    const prev = nextBatting[idx]!;
+    nextBatting[idx] = {
+      ...prev,
+      runs: b.runs,
+      balls: b.balls,
+      strikeRate: strikeRate(b.runs, b.balls),
+      status: prev.status === 'out' ? 'out' : ball.inningsEnd ? 'not_out' : 'at_crease',
+    };
+  }
+
+  if (ball.inningsEnd) {
+    nextBatting = nextBatting.map((r) =>
+      r.status === 'at_crease' ? { ...r, status: 'not_out' } : r,
+    );
+  }
+
+  // --- bowling --------------------------------------------------------------------------
+  const nextBowling = targetInn.bowling.slice();
+  const bwf = ball.bowlerFigures;
+  const bwOvers = oversDisplay(bwf.legalBalls);
+  const bwEcon = rate(bwf.runs, bwf.legalBalls);
+  const bwi = nextBowling.findIndex((r) => r.id === ball.bowler.id);
+  if (bwi !== -1) {
+    nextBowling[bwi] = {
+      ...nextBowling[bwi]!,
+      overs: bwOvers,
+      runs: bwf.runs,
+      wickets: bwf.wickets,
+      economy: bwEcon,
+    };
+  } else {
+    nextBowling.push({
+      id: ball.bowler.id,
+      name: ball.bowler.name,
+      overs: bwOvers,
+      maidens: 0,
+      runs: bwf.runs,
+      wickets: bwf.wickets,
+      economy: bwEcon,
+    });
+  }
+
+  // --- overByOver -----------------------------------------------------------------------
+  const overNo = ballOverNumber(ball);
+  const prevOvers = targetInn.overByOver ? targetInn.overByOver.slice() : [];
+  const ovi = prevOvers.findIndex((o) => o.over === overNo);
+  const isComplete =
+    ball.inningsEnd !== null ||
+    (typeof ball.legalBallsInOver === 'number'
+      ? ball.legalBallsInOver >= 6
+      : ovi !== -1 && prevOvers[ovi]!.legalBalls + (ball.isLegal ? 1 : 0) >= 6);
+  if (ovi !== -1) {
+    const prevO = prevOvers[ovi]!;
+    const nextLegal =
+      typeof ball.legalBallsInOver === 'number'
+        ? ball.legalBallsInOver
+        : prevO.legalBalls + (ball.isLegal ? 1 : 0);
+    prevOvers[ovi] = {
+      over: overNo,
+      runs: prevO.runs + ball.totalRuns,
+      wickets: prevO.wickets + (ball.wicket ? 1 : 0),
+      legalBalls: nextLegal,
+      complete: isComplete,
+    };
+  } else {
+    prevOvers.push({
+      over: overNo,
+      runs: ball.totalRuns,
+      wickets: ball.wicket ? 1 : 0,
+      legalBalls:
+        typeof ball.legalBallsInOver === 'number' ? ball.legalBallsInOver : ball.isLegal ? 1 : 0,
+      complete: isComplete,
+    });
+  }
+
+  const nextInnings = scorecard.innings.slice();
+  nextInnings[innIdx] = {
+    ...targetInn,
+    runs: ball.scoreAfter.runs,
+    wickets: ball.scoreAfter.wickets,
+    overs: ball.scoreAfter.overs,
+    legalBalls: ball.scoreAfter.legalBalls,
+    runRate: rate(ball.scoreAfter.runs, ball.scoreAfter.legalBalls),
+    ended: ball.inningsEnd ?? targetInn.ended,
+    batting: nextBatting,
+    yetToBat: nextYetToBat,
+    extras: nextExtras,
+    fallOfWickets: nextFow,
+    bowling: nextBowling,
+    overByOver: prevOvers,
+  };
+  return { innings: nextInnings };
 }
 
 export function viewFromSnapshot(s: Snapshot): LiveView {
@@ -475,6 +687,9 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
     seq: ball.seq,
     label: ball.label,
     innings: ball.innings,
+    over: ballOverNumber(ball),
+    legalBallsInOver: ball.legalBallsInOver,
+    isLegal: ball.isLegal,
     text: deliveryText({
       extraType: ball.extras.type,
       totalRuns: ball.totalRuns,
@@ -516,33 +731,24 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
           }
         : view.partnership;
   let scorecard = cycleChanged ? undefined : view.scorecard;
-  if (scorecard && ball.batter) {
-    const innIdx = scorecard.innings.findIndex((i) => i.number === ball.innings);
-    if (innIdx !== -1) {
-      const targetInn = scorecard.innings[innIdx]!;
-      const batIdx = targetInn.batting.findIndex((r) => r.id === ball.batter!.id);
-      if (batIdx !== -1) {
-        const prevRow = targetInn.batting[batIdx]!;
-        const facedBall = ball.extras.type !== 'wide';
-        const nextBalls = prevRow.balls + (facedBall ? 1 : 0);
-        const nextRuns = prevRow.runs + ball.runsOffBat;
-        const nextFours = prevRow.fours + (ball.boundary === 4 && ball.runsOffBat === 4 ? 1 : 0);
-        const nextSixes = prevRow.sixes + (ball.boundary === 6 && ball.runsOffBat === 6 ? 1 : 0);
-        const nextBatting = targetInn.batting.slice();
-        nextBatting[batIdx] = {
-          ...prevRow,
-          runs: nextRuns,
-          balls: nextBalls,
-          fours: nextFours,
-          sixes: nextSixes,
-          strikeRate: nextBalls > 0 ? Math.round((nextRuns * 10000) / nextBalls) / 100 : null,
-        };
-        const nextInnings = scorecard.innings.slice();
-        nextInnings[innIdx] = { ...targetInn, batting: nextBatting };
-        scorecard = { innings: nextInnings };
-      }
+  let scorecardSeq = cycleChanged ? undefined : view.scorecardSeq;
+  if (scorecard && scorecardSeq === view.lastApplied) {
+    const projected = projectBallIntoScorecard(scorecard, ball);
+    if (projected) {
+      scorecard = projected;
+      scorecardSeq = ball.seq;
     }
   }
+  const previousInnings = cycleChanged
+    ? undefined
+    : inningsChanged && view.scorecard?.innings[0]
+      ? {
+          runs: view.scorecard.innings[0].runs,
+          wickets: view.scorecard.innings[0].wickets,
+          overs: view.scorecard.innings[0].overs,
+          team: view.scorecard.innings[0].battingTeam,
+        }
+      : view.previousInnings;
   const next: LiveView = {
     ...view,
     cycle: ball.cycle,
@@ -561,18 +767,21 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
     nonStriker: ball.crease.nonStriker,
     bowler: {
       name: ball.bowler.name,
-      overs: `${Math.floor(ball.bowlerFigures.legalBalls / 6)}.${ball.bowlerFigures.legalBalls % 6}`,
+      overs: oversDisplay(ball.bowlerFigures.legalBalls),
       runs: ball.bowlerFigures.runs,
       wickets: ball.bowlerFigures.wickets,
     },
     partnership,
+    previousInnings,
     scorecard,
+    scorecardSeq,
     recent: [...(cycleChanged ? [] : view.recent), item].slice(-RECENT_LIMIT),
     pendingCommentary: cycleChanged ? undefined : nextBuffer,
     lastApplied: ball.seq,
     result: ball.result?.text ?? null,
     predictionWindow: ball.predictionWindow ?? view.predictionWindow,
-    needsSnapshot: view.needsSnapshot || cycleChanged,
+    needsSnapshot:
+      view.needsSnapshot || cycleChanged || (inningsChanged && scorecardSeq !== ball.seq),
   };
   return { view: next, outcome: 'applied' };
 }
