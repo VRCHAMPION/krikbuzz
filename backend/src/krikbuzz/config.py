@@ -145,6 +145,12 @@ class Settings(BaseSettings):
     ai_summary_daily_budget: int = Field(default=0, ge=0, le=10_000)
     ai_summary_policy: Literal["disabled", "match_only", "innings_and_match"] = "innings_and_match"
 
+    # Standards-based Web Push (disabled by default until VAPID keys are configured).
+    push_enabled: bool = False
+    vapid_public_key: str = ""
+    vapid_private_key: SecretStr | None = None
+    vapid_subject: str = ""
+
     # Durable AI cost controls (Decimal arithmetic; USD defaults are planning targets only).
     ai_budget_enabled: bool = True
     ai_total_budget_usd: Decimal = Field(default=Decimal("10.00"), ge=0)
@@ -208,7 +214,12 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
-        "jwt_secret", "ai_api_key", "ai_moderation_api_key", "azure_openai_api_key", mode="before"
+        "jwt_secret",
+        "ai_api_key",
+        "ai_moderation_api_key",
+        "azure_openai_api_key",
+        "vapid_private_key",
+        mode="before",
     )
     @classmethod
     def _blank_secret_is_unset(cls, value: object) -> object:

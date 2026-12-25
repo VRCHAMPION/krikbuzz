@@ -235,6 +235,9 @@ async def admin_status(
     summary_worker = getattr(request.app.state, "summary_worker", None)
     if summary_worker is not None and hasattr(summary_worker, "metrics"):
         body["summary"] = summary_worker.metrics()
+    push_worker = getattr(request.app.state, "push_worker", None)
+    if push_worker is not None and hasattr(push_worker, "metrics"):
+        body["push"] = push_worker.metrics()
     return JSONResponse(body)
 
 

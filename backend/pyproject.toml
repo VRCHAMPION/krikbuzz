@@ -14,6 +14,7 @@ dependencies = [
   "argon2-cffi>=25.1.0",
   "pyjwt>=2.15.1",
   "httpx>=0.29,<0.30",
+  "pywebpush>=2.5,<3",
 ]
 
 [dependency-groups]
@@ -57,7 +58,7 @@ packages = ["krikbuzz"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["alembic.*"]
+module = ["alembic.*", "pywebpush", "requests"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

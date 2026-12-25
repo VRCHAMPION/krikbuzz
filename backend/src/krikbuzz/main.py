@@ -17,7 +17,17 @@ from fastapi.middleware.gzip import GZipMiddleware
 from krikbuzz.api import ws
 from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
-from krikbuzz.api.http import ask, auth, chat, commentary, health, intelligence, live, predictions
+from krikbuzz.api.http import (
+    ask,
+    auth,
+    chat,
+    commentary,
+    health,
+    intelligence,
+    live,
+    predictions,
+    push,
+)
 from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from krikbuzz.app.ai import AIBudgetGuard, BudgetPolicy
 from krikbuzz.app.ask import AskService
@@ -40,6 +50,7 @@ from krikbuzz.app.predictions.service import (
     settle_on_delivery,
     void_on_abandon,
 )
+from krikbuzz.app.push import PushService, PushWorker, enqueue_push_on_delivery
 from krikbuzz.app.ratelimit import RateLimiter
 from krikbuzz.app.readiness import ReadinessProbe
 from krikbuzz.config import Settings, get_settings
@@ -144,6 +155,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         timeout_s=settings.ai_summary_timeout_s,
     )
     app.state.summary_worker = summary_worker
+    vapid_priv = (
+        settings.vapid_private_key.get_secret_value()
+        if settings.vapid_private_key is not None
+        else ""
+    )
+    push_service = PushService(
+        session_factory,
+        enabled=settings.push_enabled,
+        vapid_public_key=settings.vapid_public_key,
+        vapid_private_key=vapid_priv,
+        vapid_subject=settings.vapid_subject,
+    )
+    app.state.push = push_service
+    push_worker = PushWorker(
+        session_factory,
+        enabled=push_service.enabled,
+        vapid_private_key=vapid_priv,
+        vapid_subject=settings.vapid_subject,
+    )
+    app.state.push_worker = push_worker
     runtime: LiveRuntime | None = None
     if settings.live_enabled:
         instance_id = new_instance_id()
@@ -157,13 +188,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         summary_worker.set_publisher(runtime.publish_outbox_frames)
         runtime.service.delivery_hooks.append(settle_on_delivery)
         runtime.service.delivery_hooks.append(enqueue_summary_on_delivery)
+        runtime.service.delivery_hooks.append(enqueue_push_on_delivery)
         runtime.service.abandon_hooks.append(void_on_abandon)
         runtime.maintenance_hooks.append(app.state.predictions.reconcile_pending)
         runtime.maintenance_hooks.append(app.state.chat.cleanup_expired)
+        runtime.maintenance_hooks.append(push_worker.cleanup_expired)
         runtime.on_ball_published.append(commentary_worker.wake)
         runtime.on_ball_published.append(summary_worker.wake)
+        runtime.on_ball_published.append(push_worker.wake)
         runtime.leader_tasks.append(commentary_worker.run)
         runtime.leader_tasks.append(summary_worker.run)
+        runtime.leader_tasks.append(push_worker.run)
         runtime.start()
     app.state.live = runtime
     log.info("startup", extra={"env": settings.app_env, "event_bus": settings.event_bus})
@@ -217,8 +252,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_allowed_origins,
-            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Push-Device-Token"],
             expose_headers=["X-Request-ID", "Retry-After"],
         )
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
@@ -241,5 +276,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chat.router)
     app.include_router(ask.router)
     app.include_router(intelligence.router)
+    app.include_router(push.router)
     app.include_router(ws.router)
     return app

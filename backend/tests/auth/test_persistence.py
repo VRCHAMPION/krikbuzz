@@ -15,7 +15,7 @@ from tests.conftest import assert_test_database, run_alembic
 
 pytestmark = pytest.mark.db
 
-HEAD = "0008_innings_summaries"
+HEAD = "0009_push_subscriptions"
 
 
 async def tables_and_version(url: str) -> tuple[set[str], str | None]:
