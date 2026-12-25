@@ -198,6 +198,22 @@ async def admin_status(
     ask_service = getattr(request.app.state, "ask", None)
     commentary_worker = getattr(request.app.state, "commentary_worker", None)
     body: dict[str, Any] = {"simulator": await _simulator_view(live), "instance": live.metrics()}
+    probe = getattr(request.app.state, "readiness", None)
+    if probe is not None and hasattr(probe, "redis_status"):
+        r_ok = await probe.redis_status()
+        body["redis"] = {
+            "enabled": r_ok is not None,
+            "reachable": r_ok,
+            "degraded": r_ok is False,
+        }
+    engine = getattr(request.app.state, "engine", None)
+    pool = getattr(engine, "pool", None) if engine is not None else None
+    if pool is not None and hasattr(pool, "size") and hasattr(pool, "checkedout"):
+        body["dbPool"] = {
+            "size": int(pool.size()),
+            "checkedOut": int(pool.checkedout()),
+            "overflow": int(pool.overflow()) if hasattr(pool, "overflow") else 0,
+        }
     if moderation is not None:
         body["moderation"] = {
             "configured": moderation.configured,

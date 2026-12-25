@@ -503,6 +503,20 @@ class PgBallStore:
             )
         return int(value or 0)
 
+    async def current_cycle(self) -> tuple[int, int] | None:
+        """Return `(cycle_no, first_seq)` of the active cycle via one indexed PK lookup."""
+        async with self._sessions() as session:
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT c.cycle_no, c.first_seq FROM match_streams s "
+                        "JOIN match_cycles c ON c.id = s.cycle_id WHERE s.id = :id"
+                    ),
+                    {"id": STREAM_ID},
+                )
+            ).first()
+        return (int(row[0]), int(row[1])) if row is not None else None
+
     async def load_tail(self, limit: int) -> list[tuple[int, str]]:
         from krikbuzz.infra.db import commentary as commentary_db
 

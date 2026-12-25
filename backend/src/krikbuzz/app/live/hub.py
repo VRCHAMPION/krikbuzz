@@ -18,7 +18,7 @@ import contextlib
 import json
 import logging
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
@@ -132,7 +132,16 @@ class MatchChannel:
         self._replay_slots = asyncio.Semaphore(replay_concurrency)
         self._max_inbound = max_inbound_bytes
         self._lock = asyncio.Lock()
-        self.stats = {"emitted": 0, "duplicates": 0, "gap_fills": 0, "slow_closed": 0}
+        self._seen_events: OrderedDict[str, None] = OrderedDict()
+        self.stats = {
+            "emitted": 0,
+            "duplicates": 0,
+            "gap_fills": 0,
+            "slow_closed": 0,
+            "reconciliations": 0,
+            "cycle_syncs": 0,
+            "event_duplicates": 0,
+        }
 
     # --- loading and ingest -----------------------------------------------------------------
 
@@ -192,22 +201,71 @@ class MatchChannel:
             self._track_transition(extra)
 
     def _track_transition(self, frame: str) -> None:
-        event: dict[str, Any] = json.loads(frame)
-        if event.get("event") == "cycle_started":
-            self.cycle, self.cycle_start_seq = event["cycle"], self.last_seq + 1
+        try:
+            event: dict[str, Any] = json.loads(frame)
+        except ValueError:
+            return
+        if not isinstance(event, dict) or event.get("event") != "cycle_started":
+            return
+        raw_cycle = event.get("cycle")
+        if isinstance(raw_cycle, int) and (self.cycle is None or raw_cycle > self.cycle):
+            self.cycle, self.cycle_start_seq = raw_cycle, self.last_seq + 1
 
     def ingest_event(self, frame: str) -> None:
-        """A non-delivery event (for example `match_transition` after an admin new match)."""
+        """A non-delivery event (for example `match_transition`, `chat`, or `commentary`)."""
+        try:
+            parsed = json.loads(frame)
+        except ValueError:
+            return
+        if not isinstance(parsed, dict):
+            return
+        ev_type = parsed.get("type")
+        if ev_type == "match_transition" and parsed.get("event") == "cycle_started":
+            raw_cycle = parsed.get("cycle")
+            if isinstance(raw_cycle, int) and self.cycle is not None and raw_cycle < self.cycle:
+                self.stats["event_duplicates"] += 1
+                return
+        if ev_type != "heartbeat":
+            if frame in self._seen_events:
+                self.stats["event_duplicates"] += 1
+                self._seen_events.move_to_end(frame)
+                return
+            self._seen_events[frame] = None
+            while len(self._seen_events) > 512:
+                self._seen_events.popitem(last=False)
         self._track_transition(frame)
         for sub in tuple(self.subscribers):
             sub.offer_control(frame)
 
     async def poll_once(self) -> int:
-        """Reconciliation: pick up anything committed that no notification told us about."""
+        """Reconciliation: pick up committed balls and same-sequence cycle transitions missed."""
         rows = await self.store.fetch_after(self.last_seq, None, self._chunk)
         for seq, payload_text in rows:
             await self.ingest(seq, payload_text)
+        if rows:
+            self.stats["reconciliations"] += len(rows)
+        cycle_lookup = getattr(self.store, "current_cycle", None)
+        if cycle_lookup is not None:
+            info = await cycle_lookup()
+            if info is not None:
+                cycle_no, first_seq = info
+                if self.cycle is None:
+                    self.cycle, self.cycle_start_seq = cycle_no, first_seq
+                elif cycle_no > self.cycle:
+                    self.stats["cycle_syncs"] += 1
+                    frame = control_frame(
+                        "match_transition",
+                        event="cycle_started",
+                        cycle=cycle_no,
+                        innings=1,
+                        ballSeq=None,
+                        result=None,
+                    )
+                    self.ingest_event(frame)
         return len(rows)
+
+    def queued_events(self) -> int:
+        return sum(sub.queue.qsize() for sub in self.subscribers)
 
     async def _fetch_range(self, after: int, upto: int) -> AsyncIterator[tuple[int, str]]:
         cursor = after

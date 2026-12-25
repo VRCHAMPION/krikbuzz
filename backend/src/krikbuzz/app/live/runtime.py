@@ -73,6 +73,7 @@ class LiveRuntime:
         self.leader_tasks: list[Callable[[], Coroutine[Any, Any, None]]] = []
         self.on_ball_published: list[Callable[[], None]] = []
         self.lease: Lease | None = None
+        self.leadership_changes = 0
         self.ticks = 0
         self.tick_failures = 0
         self.last_tick_gap_s: float | None = None
@@ -137,7 +138,10 @@ class LiveRuntime:
         for _, frame in outbox:
             channel.ingest_event(frame)
             await self.bus.publish_event(frame)
-        await self.service.publish_outbox([i for i, _ in outbox])
+        try:
+            await self.service.publish_outbox([i for i, _ in outbox])
+        except TRANSIENT as exc:
+            log.warning("outbox_mark_failed", extra={"error_type": type(exc).__name__})
 
     async def publish_tick(self, result: TickResult) -> None:
         channel = self.hub.channels[PUBLIC_ID]
@@ -153,7 +157,10 @@ class LiveRuntime:
         for _, frame in change.outbox:
             channel.ingest_event(frame)
             await self.bus.publish_event(frame)
-        await self.service.publish_outbox([i for i, _ in change.outbox])
+        try:
+            await self.service.publish_outbox([i for i, _ in change.outbox])
+        except TRANSIENT as exc:
+            log.warning("outbox_mark_failed", extra={"error_type": type(exc).__name__})
 
     # --- administrator commands -------------------------------------------------------------
 
@@ -178,6 +185,7 @@ class LiveRuntime:
                     await asyncio.sleep(self.settings.lease_renew_s)
                     continue
                 self.lease = lease
+                self.leadership_changes += 1
                 log.info(
                     "leader_acquired",
                     extra={
@@ -190,6 +198,7 @@ class LiveRuntime:
                     await self._lead(lease)
                 finally:
                     self.lease = None
+                    self.leadership_changes += 1
                     await self._release(lease)
             except asyncio.CancelledError:
                 raise
@@ -367,6 +376,7 @@ class LiveRuntime:
             "instance": self.instance_id,
             "isLeader": self.lease is not None,
             "epoch": self.lease.epoch if self.lease else None,
+            "leadershipChanges": self.leadership_changes,
             "ticks": self.ticks,
             "tickFailures": self.tick_failures,
             "lastTickGapMs": None
@@ -374,8 +384,11 @@ class LiveRuntime:
             else int(self.last_tick_gap_s * 1000),
             "maxTickGapMs": int(self.max_tick_gap_s * 1000),
             "subscribers": len(channel.subscribers),
+            "queuedEvents": channel.queued_events(),
+            "channelCycle": channel.cycle,
             "channelLatestSeq": channel.last_seq,
             "pollFailures": self.hub.poll_failures,
             "hub": dict(channel.stats),
             "busConnected": self.bus.connected,
+            "bus": self.bus.metrics(),
         }
