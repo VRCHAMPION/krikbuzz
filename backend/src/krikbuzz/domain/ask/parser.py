@@ -42,6 +42,7 @@ _EXTERNAL_RE = re.compile(
     r"kohli|rohit|dhoni|bumrah|tendulkar|smith|root|stokes|babar|shaheen|"
     r"ipl|world cup|t20 wc|odi|test match|career average|career runs|"
     r"weather|rain|stadium|crowd|attendance|pitch condition|pitch report|"
+    r"injur(?:y|ed|ies)|fitness report|medical update|"
     r"captain say|interview|speed of|how fast|km/h|kph|mph|best player in cricket history|"
     r"previous match|last match|earlier match|yesterday"
     r")\b",
@@ -158,15 +159,49 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
             intent=AskIntent.UNSUPPORTED, unsupported_reason="external_or_real_world"
         )
 
-    # Hindi / Devanagari direct patterns.
+    # Hindi / Devanagari direct patterns (checked cleanly before English rules).
     if "सबसे ज्यादा रन" in raw or "सबसे ज़्यादा रन" in raw or "टॉप स्कोरर" in raw:
         return ParsedIntent(intent=AskIntent.TOP_SCORER, innings=innings, team=team)
-    if "स्कोर" in raw and ("अभी" in raw or "क्या" in raw or "कितना" in raw):
-        return ParsedIntent(intent=AskIntent.CURRENT_SCORE, innings=innings, team=team)
+    if ("सबसे ज्यादा विकेट" in raw or "सबसे ज़्यादा विकेट" in raw) and "विकेट" in raw:
+        return ParsedIntent(intent=AskIntent.TOP_WICKET_TAKER, innings=innings, team=team)
+    if "सबसे अच्छी गेंदबाजी" in raw or "बेस्ट बॉलिंग" in raw:
+        return ParsedIntent(intent=AskIntent.BEST_BOWLING, innings=innings, team=team)
+    if ("सबसे ज्यादा छक्के" in raw or "सबसे ज़्यादा छक्के" in raw) and "छक्के" in raw:
+        return ParsedIntent(intent=AskIntent.MOST_SIXES, innings=innings, team=team)
+    if ("सबसे ज्यादा चौके" in raw or "सबसे ज़्यादा चौके" in raw) and "चौके" in raw:
+        return ParsedIntent(intent=AskIntent.MOST_FOURS, innings=innings, team=team)
+    if "आवश्यक रन रेट" in raw:
+        return ParsedIntent(intent=AskIntent.RUN_RATE_REQUIRED)
+    if "रन रेट" in raw:
+        return ParsedIntent(intent=AskIntent.RUN_RATE_CURRENT, innings=innings)
+    if "लक्ष्य" in raw:
+        return ParsedIntent(intent=AskIntent.TARGET)
+    if "पावरप्ले" in raw:
+        return ParsedIntent(intent=AskIntent.POWERPLAY_STATS, innings=innings)
+    if "साझेदारी" in raw:
+        return ParsedIntent(intent=AskIntent.PARTNERSHIP_CURRENT)
+    if "पिछले ओवर" in raw:
+        return ParsedIntent(intent=AskIntent.LAST_OVER, innings=innings)
+    if "आखिरी गेंद" in raw or "पिछली गेंद" in raw:
+        return ParsedIntent(intent=AskIntent.LAST_BALL)
+    if "पिछला विकेट" in raw or "आखिरी विकेट" in raw:
+        return ParsedIntent(intent=AskIntent.LAST_WICKET, innings=innings)
+    if "अतिरिक्त" in raw:
+        return ParsedIntent(intent=AskIntent.EXTRAS, innings=innings, team=team)
+    if "टॉस" in raw:
+        return ParsedIntent(intent=AskIntent.TOSS)
+    if "मैच कौन जीता" in raw or "कौन जीता" in raw:
+        return ParsedIntent(intent=AskIntent.MATCH_STATUS)
+    if "विकेट" in raw and ("बाकी" in raw or "बचे" in raw):
+        return ParsedIntent(intent=AskIntent.WICKETS_REMAINING)
+    if "गेंद" in raw and "बाकी" in raw:
+        return ParsedIntent(intent=AskIntent.BALLS_REMAINING, innings=innings)
     if ("कितने रन" in raw or "रन चाहिए" in raw) and ("चाहिए" in raw or "जीत" in raw):
         return ParsedIntent(intent=AskIntent.RUNS_REQUIRED)
-    if "कितनी गेंद" in raw or "गेंद बाकी" in raw:
-        return ParsedIntent(intent=AskIntent.BALLS_REMAINING, innings=innings)
+    if ("स्कोर" in raw and ("अभी" in raw or "क्या" in raw or "कितना" in raw)) or (
+        "कितने रन बने" in raw
+    ):
+        return ParsedIntent(intent=AskIntent.CURRENT_SCORE, innings=innings, team=team)
     if "बल्लेबाजी" in raw and "कौन" in raw:
         return ParsedIntent(intent=AskIntent.CURRENT_PLAYERS)
 
@@ -187,7 +222,16 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
         )
 
     # Projected score (estimate).
-    if any(k in norm for k in ("projected score", "project score", "at this rate", "on track for")):
+    if any(
+        k in norm
+        for k in (
+            "projected score",
+            "projected total",
+            "project score",
+            "at this rate",
+            "on track for",
+        )
+    ):
         return ParsedIntent(intent=AskIntent.PROJECTED_SCORE)
 
     # Match result / status / toss.
@@ -199,15 +243,23 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
             "who won",
             "winning margin",
             "match finished",
+            "game finished",
+            "match end",
             "is it over",
             "match status",
             "match result",
+            "kisne jeeta",
         )
     ):
         return ParsedIntent(intent=AskIntent.MATCH_STATUS)
 
     # Chase metrics.
-    if "required run rate" in norm or "required rate" in norm or re.search(r"\brrr\b", norm):
+    if (
+        "required run rate" in norm
+        or "required rate" in norm
+        or "reqd run rate" in norm
+        or re.search(r"\brate\b.*\bchase\b|\brrr\b", norm)
+    ):
         return ParsedIntent(intent=AskIntent.RUN_RATE_REQUIRED)
     if any(
         k in norm
@@ -216,10 +268,12 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
             "runs required",
             "need to win",
             "kitne run chahiye",
+            "kitne runs chahiye",
             "target reached",
             "how many more runs",
+            "left to get",
         )
-    ) or re.search(r"\bruns\b.*\b(needed|required|to win)\b", norm):
+    ) or re.search(r"\bruns?\b.*\b(needed|required|to win|chahiye)\b", norm):
         return ParsedIntent(intent=AskIntent.RUNS_REQUIRED)
     if re.search(r"\btarget\b", norm):
         return ParsedIntent(intent=AskIntent.TARGET)
@@ -228,29 +282,42 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
         for k in (
             "balls left",
             "balls remaining",
+            "remaining balls",
             "deliveries remaining",
             "deliveries left",
             "kitne ball baaki",
             "kitni ball",
+            "gendein bachi",
             "balls are left",
         )
-    ) or re.search(r"\b(balls|deliveries)\b.*\b(left|remaining)\b", norm):
+    ) or re.search(r"\b(balls?|deliveries|gendein)\b.*\b(left|remain\w*|baaki|bachi)\b", norm):
         return ParsedIntent(intent=AskIntent.BALLS_REMAINING, innings=innings)
     if any(
         k in norm
-        for k in ("wickets left", "wickets remaining", "wickets in hand", "wickets remain")
-    ):
+        for k in (
+            "wickets left",
+            "wickets remaining",
+            "wickets in hand",
+            "wickets remain",
+            "wicket bache",
+            "wickets are remaining",
+        )
+    ) or re.search(r"\bwickets?\b.*\b(left|remain\w*|bache|baaki)\b", norm):
         return ParsedIntent(intent=AskIntent.WICKETS_REMAINING)
 
     # Run rate.
-    if "current run rate" in norm or "run rate" in norm or re.search(r"\bcrr\b", norm):
+    if (
+        "current run rate" in norm
+        or "run rate" in norm
+        or re.search(r"\bcrr\b|\bpace\b.*\bscor\w*\b", norm)
+    ):
         return ParsedIntent(intent=AskIntent.RUN_RATE_CURRENT, innings=innings)
 
     # Powerplay.
     if (
         "powerplay" in norm
         or "power play" in norm
-        or re.search(r"\bovers?\s+1\s*(?:to|-)\s*6\b", norm)
+        or re.search(r"\bpp\b|\bovers?\s+1\s*(?:to|-)\s*6\b", norm)
     ):
         return ParsedIntent(intent=AskIntent.POWERPLAY_STATS, innings=innings)
 
@@ -269,31 +336,59 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
 
     if any(
         k in norm
-        for k in ("most expensive over", "best over", "highest over", "biggest over", "worst over")
-    ):
+        for k in (
+            "most expensive over",
+            "best over",
+            "highest over",
+            "biggest over",
+            "worst over",
+        )
+    ) or re.search(r"\bover\b.*\bmost runs\b", norm):
         return ParsedIntent(intent=AskIntent.BEST_OVER, innings=innings)
     if any(
-        k in norm for k in ("last over", "previous over", "last completed over", "last over mein")
+        k in norm
+        for k in (
+            "last over",
+            "previous over",
+            "last completed over",
+            "last over mein",
+            "pichle over",
+        )
     ):
         return ParsedIntent(intent=AskIntent.LAST_OVER, innings=innings)
-    if any(k in norm for k in ("current over", "this over", "ongoing over")):
+    if any(k in norm for k in ("current over", "this over", "ongoing over", "is over mein")):
         return ParsedIntent(intent=AskIntent.CURRENT_OVER)
     if any(
-        k in norm for k in ("last ball", "previous ball", "last delivery", "what just happened")
+        k in norm
+        for k in (
+            "last ball",
+            "previous ball",
+            "last delivery",
+            "what just happened",
+            "pichli ball",
+        )
     ):
         return ParsedIntent(intent=AskIntent.LAST_BALL)
 
     # Partnerships.
-    if any(k in norm for k in ("highest partnership", "biggest partnership", "best partnership")):
+    if any(
+        k in norm
+        for k in ("highest partnership", "biggest partnership", "best partnership", "highest stand")
+    ):
         return ParsedIntent(intent=AskIntent.PARTNERSHIP_HIGHEST, innings=innings)
-    if "partnership" in norm:
+    if "partnership" in norm or "partnrship" in norm or "stand between" in norm:
         return ParsedIntent(intent=AskIntent.PARTNERSHIP_CURRENT)
 
     # Wickets & dismissals.
     if any(
         k in norm
-        for k in ("fall of wickets", "when did wickets fall", "when did the wickets fall", "fow")
-    ):
+        for k in (
+            "fall of wickets",
+            "when did wickets fall",
+            "when did the wickets fall",
+            "fow",
+        )
+    ) or re.search(r"\b\d+(?:st|nd|rd|th)?\s+wicket\s+fall\b", norm):
         return ParsedIntent(intent=AskIntent.FALL_OF_WICKETS, innings=innings)
     if any(
         k in norm
@@ -303,6 +398,7 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
             "most recent wicket",
             "who got out last",
             "when was the last wicket",
+            "aakhri wicket",
         )
     ):
         return ParsedIntent(intent=AskIntent.LAST_WICKET, innings=innings)
@@ -315,12 +411,38 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
         return ParsedIntent(intent=AskIntent.TOP_CONTRIBUTOR_PCT, innings=innings, team=team)
     if any(
         k in norm
-        for k in ("highest strike rate", "best strike rate", "fastest batter", "fastest scorer")
+        for k in (
+            "highest strike rate",
+            "best strike rate",
+            "fastest batter",
+            "fastest scorer",
+            "highest sr",
+            "fastest batting sr",
+            "strike rate kiska",
+        )
     ):
         return ParsedIntent(intent=AskIntent.HIGHEST_STRIKE_RATE, innings=innings, team=team)
-    if any(k in norm for k in ("most sixes", "highest sixes", "who hit the most sixes")):
+    if any(
+        k in norm
+        for k in (
+            "most sixes",
+            "most sixs",
+            "highest sixes",
+            "who hit the most sixes",
+            "cleared the ropes",
+            "chakke",
+        )
+    ):
         return ParsedIntent(intent=AskIntent.MOST_SIXES, innings=innings, team=team)
-    if any(k in norm for k in ("most fours", "highest fours", "who hit the most fours")):
+    if any(
+        k in norm
+        for k in (
+            "most fours",
+            "highest fours",
+            "who hit the most fours",
+            "chauke",
+        )
+    ):
         return ParsedIntent(intent=AskIntent.MOST_FOURS, innings=innings, team=team)
     if any(
         k in norm
@@ -328,24 +450,49 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
             "top scorer",
             "most runs",
             "highest scorer",
+            "highest score",
             "leading scorer",
+            "leading run",
             "sabse zyada run",
+            "sabse jyada run",
             "top run",
         )
     ):
         return ParsedIntent(intent=AskIntent.TOP_SCORER, innings=innings, team=team)
-    if any(k in norm for k in ("best bowling", "best bowler", "best figures")):
+    if any(
+        k in norm for k in ("best bowling", "best bowler", "best figures", "sabse acchi bowling")
+    ):
         return ParsedIntent(intent=AskIntent.BEST_BOWLING, innings=innings, team=team)
-    if any(k in norm for k in ("most wickets", "top wicket", "highest wicket", "leading wicket")):
+    if any(
+        k in norm
+        for k in (
+            "most wickets",
+            "top wicket",
+            "highest wicket",
+            "leading wicket",
+            "zyada wicket",
+            "jyada wicket",
+        )
+    ):
         return ParsedIntent(intent=AskIntent.TOP_WICKET_TAKER, innings=innings, team=team)
 
     # Extras & boundaries.
     extra_kind = _detect_extra_kind(norm)
-    if extra_kind != "all" or "extras" in norm or "extra runs" in norm:
+    if extra_kind != "all" or "extras" in norm or "extra runs" in norm or "extra run" in norm:
         return ParsedIntent(
             intent=AskIntent.EXTRAS, innings=innings, team=team, extra_kind=extra_kind
         )
-    if any(k in norm for k in ("boundary", "boundaries", "how many fours", "how many sixes")):
+    if any(
+        k in norm
+        for k in (
+            "boundary",
+            "boundaries",
+            "how many fours",
+            "how many sixes",
+            "total fours",
+            "total sixes",
+        )
+    ):
         if players:
             return ParsedIntent(
                 intent=AskIntent.BATTER_STATS,
@@ -396,11 +543,16 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
             "who is batting",
             "whos batting",
             "currently batting",
+            "batters at the crease",
+            "facing the bowler",
             "kaun batting",
+            "kaun khel raha",
             "on strike",
             "non striker",
             "who is bowling",
             "whos bowling",
+            "whos the bowler",
+            "kaun bowling",
             "current bowler",
             "current batters",
             "current bowler figures",
@@ -416,7 +568,7 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
     if any(k in norm for k in ("first innings total", "1st innings total")):
         return ParsedIntent(intent=AskIntent.CURRENT_SCORE, innings="1")
     # Unknown player guard: "How many runs did <Unknown> score?" refuses instead of team score.
-    if re.search(r"\bhow many runs (?:did|has)\b", norm) and not players:
+    if re.search(r"\bhow many runs (?:did|has)\b", norm) and not players and team is None:
         return ParsedIntent(
             intent=AskIntent.UNSUPPORTED, unsupported_reason="external_or_real_world"
         )
@@ -425,15 +577,25 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
         for k in (
             "wickets fallen",
             "how many wickets",
+            "how many wickts",
+            "kitne wicket",
             "overs completed",
+            "overs have been completed",
+            "kitne overs",
             "how many overs",
+            "team total",
+            "on the board",
+            "put up",
+            "kitne run hue",
             "which team is batting",
+            "which side is currently chasing",
+            "second innings underway",
             "which team is bowling",
             "legal deliveries",
             "abhi score",
             "which innings",
         )
-    ) or re.search(r"\bscore\b", norm):
+    ) or re.search(r"\bscor(?:e)?\b", norm):
         return ParsedIntent(intent=AskIntent.CURRENT_SCORE, innings=innings, team=team)
 
     return ParsedIntent(intent=AskIntent.UNSUPPORTED, unsupported_reason="off_topic")
