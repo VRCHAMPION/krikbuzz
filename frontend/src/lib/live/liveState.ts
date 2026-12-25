@@ -145,6 +145,13 @@ export interface RecentItem {
   seq: number;
   label: string;
   innings?: number;
+  over?: number;
+  legalBallsInOver?: number;
+  isLegal?: boolean;
+  batterName?: string;
+  bowlerName?: string;
+  scoreAfterText?: string;
+  wicketText?: string | null;
   extraType: string;
   totalRuns: number;
   runsOffBat: number;
@@ -152,6 +159,12 @@ export interface RecentItem {
   wicket: boolean;
   commentary?: string | null;
   commentaryStatus?: CommentaryStatus;
+}
+
+export interface PartnershipInfo {
+  runs: number;
+  balls: number;
+  batters?: Person[];
 }
 
 export interface Snapshot {
@@ -176,7 +189,7 @@ export interface Snapshot {
     striker: BatterFigures | null;
     nonStriker: BatterFigures | null;
     bowler: (Person & { overs: string; runs: number; wickets: number }) | null;
-    partnership?: { runs: number; balls: number } | null;
+    partnership?: PartnershipInfo | null;
     previousInnings?: { runs: number; wickets: number; overs: string; team: TeamRef } | null;
   };
   scorecard?: MatchScorecard;
@@ -212,7 +225,7 @@ export interface LiveView {
   striker: BatterFigures | null;
   nonStriker: BatterFigures | null;
   bowler: BowlerView | null;
-  partnership?: { runs: number; balls: number } | null;
+  partnership?: PartnershipInfo | null;
   previousInnings?: { runs: number; wickets: number; overs: string; team: TeamRef } | null;
   scorecard?: MatchScorecard;
   scorecardSeq?: number;
@@ -518,12 +531,19 @@ export function viewFromSnapshot(s: Snapshot): LiveView {
       seq: r.seq,
       label: r.label,
       innings: r.innings,
+      over: r.over,
+      legalBallsInOver: r.legalBallsInOver,
+      isLegal: r.isLegal,
       text: deliveryText(r),
       extraType: r.extraType,
       totalRuns: r.totalRuns,
       boundaryKind: r.boundary,
       wicket: r.wicket,
       boundary: r.boundary !== null,
+      wicketText: r.wicketText ?? null,
+      bowlerName: r.bowlerName,
+      batterName: r.batterName,
+      scoreAfterText: r.scoreAfterText,
       commentary: r.commentary ?? null,
       commentaryStatus: r.commentaryStatus ?? 'pending',
     })),
@@ -723,11 +743,23 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
   const prevPartnership = inningsChanged ? null : view.partnership;
   const partnership =
     ball.wicket !== null
-      ? { runs: 0, balls: 0 }
+      ? {
+          runs: 0,
+          balls: 0,
+          batters: [ball.crease.striker, ball.crease.nonStriker]
+            .filter((p): p is BatterFigures => p !== null)
+            .map((p) => ({ id: p.id, name: p.name })),
+        }
       : prevPartnership
         ? {
             runs: prevPartnership.runs + ball.totalRuns,
             balls: prevPartnership.balls + (ball.isLegal ? 1 : 0),
+            batters:
+              prevPartnership.batters && prevPartnership.batters.length > 0
+                ? prevPartnership.batters
+                : [ball.crease.striker, ball.crease.nonStriker]
+                    .filter((p): p is BatterFigures => p !== null)
+                    .map((p) => ({ id: p.id, name: p.name })),
           }
         : view.partnership;
   let scorecard = cycleChanged ? undefined : view.scorecard;

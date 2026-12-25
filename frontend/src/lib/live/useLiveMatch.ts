@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatEvent } from '@/lib/api/chat';
 import { apiGet } from '@/lib/api/client';
 import { socketUrl } from '@/lib/config';
+import {
+  MAX_REPLAY_BUFFER,
+  buildCatchUpSummary,
+  type CatchUpBaseline,
+  type CatchUpSummary,
+} from './catchUp';
 import {
   applyBall,
   applyCommentaryUpdate,
@@ -62,21 +68,28 @@ export interface LiveMatch {
   connection: Connection;
   error: string | null;
   refreshSnapshot: () => void;
+  catchUp: CatchUpSummary | null;
+  dismissCatchUp: () => void;
 }
 
 /**
  * Snapshot first, then one WebSocket that continues from the snapshot's latestSeq.
  *
  * Reconnection always asks for `since = lastApplied`, so the server replays exactly what was
- * missed. At most one socket exists at a time: the effect owns it and closes it on cleanup.
+ * missed. After a disconnect (never on initial load), replayed deliveries between disconnect and
+ * `replay_complete` power the deterministic "While you were away" catch-up summary.
  */
 export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): LiveMatch {
   const [view, setView] = useState<LiveView | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
   const [error, setError] = useState<string | null>(null);
+  const [catchUp, setCatchUp] = useState<CatchUpSummary | null>(null);
   const viewRef = useRef<LiveView | null>(null);
   const listenersRef = useRef<LiveEventListeners | undefined>(listeners);
   const refreshRef = useRef<() => void>(() => undefined);
+  const shownSummaryIdsRef = useRef<Set<string>>(new Set());
+
+  const dismissCatchUp = useCallback(() => setCatchUp(null), []);
 
   useEffect(() => {
     listenersRef.current = listeners;
@@ -90,6 +103,11 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
     let stableTimer: ReturnType<typeof setTimeout> | undefined;
     let lastFrameAt = Date.now();
     let behind = 0;
+    let hasBeenLive = false;
+    let replayBaseline: CatchUpBaseline | null = null;
+    let replayedBalls: Ball[] = [];
+    let replayOverflow = 0;
+    let needsPostReplaySnapshot = false;
     const abort = new AbortController();
 
     refreshRef.current = () => {
@@ -98,6 +116,42 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
     const publish = (next: LiveView) => {
       viewRef.current = next;
       setView(next);
+    };
+
+    const captureBaseline = () => {
+      const current = viewRef.current;
+      if (!hasBeenLive || !current || replayBaseline !== null) return;
+      replayBaseline = {
+        cycle: current.cycle,
+        innings: current.innings,
+        seq: current.lastApplied,
+        runs: current.runs,
+        wickets: current.wickets,
+        overs: current.overs,
+        battingTeamCode: current.battingTeam.code,
+      };
+      replayedBalls = [];
+      replayOverflow = 0;
+      needsPostReplaySnapshot = false;
+    };
+
+    const finalizeCatchUp = () => {
+      if (!replayBaseline) return;
+      const summary = buildCatchUpSummary(replayBaseline, replayedBalls, replayOverflow);
+      const shouldRefresh = needsPostReplaySnapshot;
+      replayBaseline = null;
+      replayedBalls = [];
+      replayOverflow = 0;
+      needsPostReplaySnapshot = false;
+      if (summary && !shownSummaryIdsRef.current.has(summary.id)) {
+        shownSummaryIdsRef.current.add(summary.id);
+        if (shownSummaryIdsRef.current.size > 32) {
+          const oldest = shownSummaryIdsRef.current.values().next().value;
+          if (oldest) shownSummaryIdsRef.current.delete(oldest);
+        }
+        setCatchUp(summary);
+      }
+      if (shouldRefresh) void loadSnapshot();
     };
 
     async function loadSnapshot({ force = false }: { force?: boolean } = {}): Promise<boolean> {
@@ -131,6 +185,7 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
     }
 
     function reconnect() {
+      captureBaseline();
       closeSocket();
       if (disposed) return;
       setConnection('reconnecting');
@@ -176,6 +231,13 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
           const current = viewRef.current;
           if (!current) return;
           const b = frame as unknown as Ball;
+          if (replayBaseline !== null && b.seq > replayBaseline.seq) {
+            if (replayedBalls.length >= MAX_REPLAY_BUFFER) {
+              replayedBalls.shift();
+              replayOverflow += 1;
+            }
+            replayedBalls.push(b);
+          }
           const result = applyBall(current, b);
           if (result.outcome === 'gap') return reconnect();
           if (result.outcome === 'applied') {
@@ -187,7 +249,8 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
               b.inningsEnd !== null ||
               overEnded
             ) {
-              void loadSnapshot();
+              if (replayBaseline !== null) needsPostReplaySnapshot = true;
+              else void loadSnapshot();
             }
           }
           return;
@@ -201,6 +264,8 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
         }
         case 'replay_complete':
           setConnection('live');
+          hasBeenLive = true;
+          finalizeCatchUp();
           void recoverPendingCommentary();
           listenersRef.current?.onReconnected?.();
           return;
@@ -256,6 +321,10 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
     }
 
     async function resync() {
+      replayBaseline = null;
+      replayedBalls = [];
+      replayOverflow = 0;
+      needsPostReplaySnapshot = false;
       closeSocket();
       if (await loadSnapshot({ force: true })) connect();
       else if (!disposed) scheduleRetry(() => void start());
@@ -278,12 +347,28 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
     }, 2000);
     const onOnline = () => {
       if (disposed) return;
+      captureBaseline();
       closeSocket();
       clearTimeout(retryTimer);
       attempt = 0;
-      void start();
+      // Reconnect the WebSocket directly from lastApplied so missed deliveries replay
+      // into the "While you were away" catch-up summary instead of being jumped over by HTTP.
+      if (viewRef.current !== null) {
+        setConnection('reconnecting');
+        connect();
+      } else {
+        void start();
+      }
+    };
+    const onOffline = () => {
+      if (disposed) return;
+      captureBaseline();
+      closeSocket();
+      clearTimeout(retryTimer);
+      setConnection('offline');
     };
     window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     void start();
 
     return () => {
@@ -292,11 +377,12 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
       clearTimeout(retryTimer);
       clearInterval(staleTimer);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
       abort.abort();
       closeSocket();
     };
   }, [matchId]);
 
   const refreshSnapshot = () => refreshRef.current();
-  return { view, connection, error, refreshSnapshot };
+  return { view, connection, error, refreshSnapshot, catchUp, dismissCatchUp };
 }
