@@ -228,11 +228,11 @@ export interface SettlementToast {
 
 export function formatSettlementMessage(prediction: Prediction): string {
   if (prediction.status === 'void') {
-    return 'Prediction voided. No points changed.';
+    return 'Prediction cancelled. No points changed.';
   }
-  if (prediction.points === 10) return 'Correct prediction! +10 points';
+  if (prediction.points === 10) return 'Spot on! +10 points';
   if (prediction.points === 3) return 'Close call! +3 points';
-  return 'Prediction missed. 0 points';
+  return 'No points this over';
 }
 
 export function useSettlementFeedback(

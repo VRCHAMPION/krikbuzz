@@ -390,7 +390,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
         truncated: false,
       });
     });
-    expect(screen.queryByText(/Correct prediction! \+10 points/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Spot on! \+10 points/)).not.toBeInTheDocument();
 
     // Current cycle settlement shows once; duplicate is suppressed
     const ev = {
@@ -404,9 +404,9 @@ describe('MatchCentre predictions, leaderboard and history', () => {
       truncated: true,
     };
     act(() => FakeWebSocket.last.emit(ev));
-    expect(await screen.findByText(/Correct prediction! \+10 points/)).toBeInTheDocument();
+    expect(await screen.findByText(/Spot on! \+10 points/)).toBeInTheDocument();
     act(() => FakeWebSocket.last.emit(ev));
-    expect(screen.getAllByText(/Correct prediction! \+10 points/)).toHaveLength(1);
+    expect(screen.getAllByText(/Spot on! \+10 points/)).toHaveLength(1);
   });
 
   it('clears private history on logout and account switch without leaking data', async () => {
@@ -468,11 +468,11 @@ describe('MatchCentre predictions, leaderboard and history', () => {
       status: 'settled',
       createdAt: '2026-12-23T10:00:00.000Z',
     };
-    expect(formatSettlementMessage({ ...base, points: 10 })).toBe('Correct prediction! +10 points');
+    expect(formatSettlementMessage({ ...base, points: 10 })).toBe('Spot on! +10 points');
     expect(formatSettlementMessage({ ...base, points: 3 })).toBe('Close call! +3 points');
-    expect(formatSettlementMessage({ ...base, points: 0 })).toBe('Prediction missed. 0 points');
+    expect(formatSettlementMessage({ ...base, points: 0 })).toBe('No points this over');
     expect(formatSettlementMessage({ ...base, status: 'void' })).toBe(
-      'Prediction voided. No points changed.',
+      'Prediction cancelled. No points changed.',
     );
   });
 });

@@ -12,7 +12,7 @@ const FILTERS: ReadonlyArray<{ value: HistoryScope; label: string }> = [
   { value: 'recent', label: 'Recent' },
   { value: 'pending', label: 'Pending' },
   { value: 'settled', label: 'Settled' },
-  { value: 'void', label: 'Voided' },
+  { value: 'void', label: 'Cancelled' },
 ];
 
 export function PredictionHistoryPanel({ matchId = 'demo' }: PredictionHistoryPanelProps) {
@@ -153,8 +153,8 @@ export function PredictionHistoryPanel({ matchId = 'demo' }: PredictionHistoryPa
                   {p.status === 'settled'
                     ? `Actual: ${p.actualRuns} runs (${p.actualBucket})${p.truncated ? ' · truncated' : ''}`
                     : p.status === 'void'
-                      ? `Voided (${p.voidReason === 'cycle_abandoned' ? 'match abandoned' : 'innings ended'})`
-                      : 'Pending settlement'}
+                      ? `Cancelled (${p.voidReason === 'cycle_abandoned' ? 'match abandoned' : 'innings ended'})`
+                      : 'Waiting for the over to finish.'}
                 </p>
               </div>
               <span
@@ -168,7 +168,11 @@ export function PredictionHistoryPanel({ matchId = 'demo' }: PredictionHistoryPa
                     : 'bg-line/70 text-ink-2'
                 }`}
               >
-                {p.status === 'settled' ? `+${p.points ?? 0} pts` : p.status.toUpperCase()}
+                {p.status === 'settled'
+                  ? `+${p.points ?? 0} pts`
+                  : p.status === 'void'
+                    ? 'CANCELLED'
+                    : 'PENDING'}
               </span>
             </li>
           ))}

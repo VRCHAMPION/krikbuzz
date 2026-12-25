@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Award, Clock, Target, TrendingUp, Users } from 'lucide-react';
 import { AnalystEmblem } from '@/components/Illustrations';
 import { IconChevron, IconChevronUp } from '@/components/Icons';
 import { askMatch, type AskResponse } from '@/lib/api/ask';
@@ -50,6 +51,23 @@ function suggestedQuestions(view: LiveView | null): string[] {
     'How many runs came in the last over?',
     'What is the current partnership?',
   ];
+}
+
+function suggestionIcon(q: string) {
+  const lower = q.toLowerCase();
+  if (lower.includes('scorer') || lower.includes('most runs') || lower.includes('won')) {
+    return <Award className="h-3.5 w-3.5 shrink-0 text-predict" aria-hidden="true" />;
+  }
+  if (lower.includes('wicket') || lower.includes('bowling')) {
+    return <Target className="h-3.5 w-3.5 shrink-0 text-wicket" aria-hidden="true" />;
+  }
+  if (lower.includes('run rate') || lower.includes('needed') || lower.includes('balls')) {
+    return <TrendingUp className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />;
+  }
+  if (lower.includes('partnership')) {
+    return <Users className="h-3.5 w-3.5 shrink-0 text-ok" aria-hidden="true" />;
+  }
+  return <Clock className="h-3.5 w-3.5 shrink-0 text-six" aria-hidden="true" />;
 }
 
 export interface AskMatchPanelProps {
@@ -189,9 +207,7 @@ function AskMatchPanelInner({
             <h2 id={titleId} className="text-sm font-bold tracking-tight text-ink">
               Ask the Match
             </h2>
-            <p className="text-[11px] text-muted">
-              Verified answers computed from stored match data
-            </p>
+            <p className="text-[11px] text-muted">Ask anything about this match</p>
           </div>
         </div>
         {entries.length > 0 && (
@@ -218,9 +234,10 @@ function AskMatchPanelInner({
               type="button"
               disabled={pending || cooldownSeconds > 0}
               onClick={() => void submitQuestion(s, { clearInput: false })}
-              className="rounded-xl border border-line bg-surface-2 px-3 py-2 text-left text-xs font-semibold text-ink transition hover:border-accent hover:bg-accent-soft/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2.5 text-left text-xs font-semibold text-ink transition hover:border-accent hover:bg-accent-soft/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {s}
+              {suggestionIcon(s)}
+              <span>{s}</span>
             </button>
           ))}
         </div>
@@ -259,7 +276,7 @@ function AskMatchPanelInner({
             </button>
           </div>
           <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-            <span>No invented stats · Refuses off-topic questions</span>
+            <span>English, Hindi &amp; Hinglish</span>
             <span className={tooLong ? 'font-bold text-bad' : undefined}>
               {codePoints}/{MAX_QUESTION_POINTS}
             </span>

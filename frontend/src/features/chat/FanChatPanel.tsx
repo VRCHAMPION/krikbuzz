@@ -132,10 +132,13 @@ export const FanChatPanel = memo(function FanChatPanel({
         <div
           ref={scrollerRef}
           onScroll={handleScroll}
+          // Keyboard focusable scrollable log for WCAG 2.2 AA scrollable-region-focusable
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
           role="log"
           aria-live="off"
           aria-label="Approved fan chat messages"
-          className="h-80 overflow-y-auto overscroll-contain sm:h-[400px]"
+          className="h-80 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-focus sm:h-[400px]"
         >
           {!chat.loadingInitial && !chat.historyError && messages.length > 0 && (
             <div className="border-b border-line/60 px-3 py-2 text-center">

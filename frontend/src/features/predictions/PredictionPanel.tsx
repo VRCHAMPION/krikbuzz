@@ -9,7 +9,7 @@ import { useMyPredictions, useSubmitPrediction, type SettlementToast } from './u
 
 const BUCKETS: ReadonlyArray<{ value: PredictionBucket; label: string; hint: string }> = [
   { value: '0-5', label: '0–5 runs', hint: 'Quiet over' },
-  { value: '6-10', label: '6–10 runs', hint: 'Par over' },
+  { value: '6-10', label: '6–10 runs', hint: 'Steady over' },
   { value: '11+', label: '11+ runs', hint: 'Big over' },
 ];
 
@@ -222,10 +222,10 @@ export function PredictionPanel({
                     {existingPrediction.status === 'settled'
                       ? `Settled: ${existingPrediction.points ?? 0} pts (picked ${existingPrediction.bucket}, actual ${existingPrediction.actualBucket})`
                       : existingPrediction.status === 'void'
-                        ? `Voided (${existingPrediction.bucket})`
+                        ? `Cancelled (${existingPrediction.bucket})`
                         : `Accepted: ${existingPrediction.bucket} runs`}
                   </p>
-                  <p className="text-xs text-ink-2">One immutable prediction per fan per over.</p>
+                  <p className="text-xs text-ink-2">Your prediction is locked in.</p>
                 </div>
               </div>
             ) : (
