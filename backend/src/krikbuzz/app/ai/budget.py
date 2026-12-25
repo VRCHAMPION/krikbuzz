@@ -34,6 +34,7 @@ class BudgetPolicy:
     commentary_daily_request_limit: int = 0
     moderation_daily_request_limit: int = 0
     ask_daily_request_limit: int = 0
+    summary_daily_request_limit: int = 0
     price_input_per_mtok: Decimal = Decimal("0")
     price_cached_per_mtok: Decimal = Decimal("0")
     price_output_per_mtok: Decimal = Decimal("0")
@@ -50,6 +51,8 @@ class BudgetPolicy:
             return self.moderation_daily_request_limit
         if feature == "ask":
             return self.ask_daily_request_limit
+        if feature == "summary":
+            return self.summary_daily_request_limit
         return 0
 
     @classmethod
@@ -65,6 +68,7 @@ class BudgetPolicy:
             commentary_daily_request_limit=settings.ai_commentary_daily_budget,
             moderation_daily_request_limit=settings.ai_moderation_daily_request_limit,
             ask_daily_request_limit=settings.ai_ask_daily_request_limit,
+            summary_daily_request_limit=settings.ai_summary_daily_budget,
             price_input_per_mtok=settings.ai_price_input_per_mtok,
             price_cached_per_mtok=settings.ai_price_cached_input_per_mtok,
             price_output_per_mtok=settings.ai_price_output_per_mtok,

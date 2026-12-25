@@ -84,6 +84,7 @@ class DeliveryContext:
     payload: dict[str, Any]
     mode: str  # "auto" or "manual"
     outbox: list[tuple[int, str]] = field(default_factory=list)
+    state: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,6 +284,7 @@ class LiveService:
                 payload=payload,
                 mode=mode,
                 outbox=hook_outbox,
+                state=new_state,
             )
             for hook in self.delivery_hooks:
                 await hook(context)

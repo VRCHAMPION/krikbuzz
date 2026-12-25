@@ -141,6 +141,9 @@ class Settings(BaseSettings):
     ai_summary_deployment: str = ""
     ai_summary_max_tokens: int = Field(default=256, ge=64, le=1024)
     ai_summary_max_concurrency: int = Field(default=1, ge=1, le=8)
+    ai_summary_timeout_s: float = Field(default=8.0, ge=1.0, le=30.0)
+    ai_summary_daily_budget: int = Field(default=0, ge=0, le=10_000)
+    ai_summary_policy: Literal["disabled", "match_only", "innings_and_match"] = "innings_and_match"
 
     # Durable AI cost controls (Decimal arithmetic; USD defaults are planning targets only).
     ai_budget_enabled: bool = True

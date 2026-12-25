@@ -232,6 +232,9 @@ async def admin_status(
         async with request.app.state.session_factory() as session:
             db_stats = await commentary_db.commentary_stats(session)
         body["commentary"] = {**db_stats, **commentary_worker.metrics()}
+    summary_worker = getattr(request.app.state, "summary_worker", None)
+    if summary_worker is not None and hasattr(summary_worker, "metrics"):
+        body["summary"] = summary_worker.metrics()
     return JSONResponse(body)
 
 

@@ -17,7 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from krikbuzz.api import ws
 from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
-from krikbuzz.api.http import ask, auth, chat, commentary, health, live, predictions
+from krikbuzz.api.http import ask, auth, chat, commentary, health, intelligence, live, predictions
 from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from krikbuzz.app.ai import AIBudgetGuard, BudgetPolicy
 from krikbuzz.app.ask import AskService
@@ -27,6 +27,11 @@ from krikbuzz.app.auth.tokens import TokenService
 from krikbuzz.app.chat.moderation import ModerationService
 from krikbuzz.app.chat.service import ChatService
 from krikbuzz.app.commentary import CommentaryWorker
+from krikbuzz.app.intelligence import (
+    IntelligenceService,
+    SummaryWorker,
+    enqueue_summary_on_delivery,
+)
 from krikbuzz.app.live.bus import RedisBus
 from krikbuzz.app.live.runtime import LiveRuntime, new_instance_id
 from krikbuzz.app.observability.logging import configure_logging
@@ -130,6 +135,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         budget_guard=ai_budget if owns_router else None,
     )
     app.state.commentary_worker = commentary_worker
+    app.state.intelligence = IntelligenceService(session_factory)
+    summary_worker = SummaryWorker(
+        session_factory,
+        llm_router,
+        policy=settings.ai_summary_policy,
+        max_tokens=settings.ai_summary_max_tokens,
+        timeout_s=settings.ai_summary_timeout_s,
+    )
+    app.state.summary_worker = summary_worker
     runtime: LiveRuntime | None = None
     if settings.live_enabled:
         instance_id = new_instance_id()
@@ -140,12 +154,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             instance_id=instance_id,
         )
         commentary_worker.set_publisher(runtime.publish_outbox_frames)
+        summary_worker.set_publisher(runtime.publish_outbox_frames)
         runtime.service.delivery_hooks.append(settle_on_delivery)
+        runtime.service.delivery_hooks.append(enqueue_summary_on_delivery)
         runtime.service.abandon_hooks.append(void_on_abandon)
         runtime.maintenance_hooks.append(app.state.predictions.reconcile_pending)
         runtime.maintenance_hooks.append(app.state.chat.cleanup_expired)
         runtime.on_ball_published.append(commentary_worker.wake)
+        runtime.on_ball_published.append(summary_worker.wake)
         runtime.leader_tasks.append(commentary_worker.run)
+        runtime.leader_tasks.append(summary_worker.run)
         runtime.start()
     app.state.live = runtime
     log.info("startup", extra={"env": settings.app_env, "event_bus": settings.event_bus})
@@ -222,5 +240,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(commentary.router)
     app.include_router(chat.router)
     app.include_router(ask.router)
+    app.include_router(intelligence.router)
     app.include_router(ws.router)
     return app
