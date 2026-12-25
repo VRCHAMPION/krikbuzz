@@ -9,10 +9,21 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.pem
 *.key
 # Local CA certificates for container builds behind TLS-inspecting proxies
 **/certs/*.crt
+
+# Deployment state, backups and scratch files
+backups/
+tmp-deploy/
+*.sql.gz
+*.sql.gz.sha256
+*.dump
+deploy/.current_tag
+deploy/.prev_tag
+deploy/.last_good_tag
 
 # Python
 __pycache__/
