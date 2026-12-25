@@ -42,6 +42,8 @@ from krikbuzz.domain.ask import (
 from krikbuzz.errors import AppError
 from krikbuzz.infra.db.ask import load_ask_snapshot
 from krikbuzz.infra.llm import (
+    LLMBudgetExceeded,
+    LLMCircuitOpen,
     LLMConfigError,
     LLMMalformedResponse,
     LLMRateLimited,
@@ -180,6 +182,18 @@ class AskService:
             max_size=ANSWER_CACHE_MAX, ttl_s=ANSWER_CACHE_TTL_S
         )
         self._inflight: dict[tuple[Any, ...], asyncio.Task[dict[str, Any]]] = {}
+        self.fallback_count = 0
+        self.cache_hits = 0
+
+    def metrics(self) -> dict[str, Any]:
+        return {
+            "enabled": self._router.is_configured("ask"),
+            "phraseEnabled": self._phrase_enabled,
+            "fallbackCount": self.fallback_count,
+            "cacheHits": self.cache_hits,
+            "intentCacheSize": len(self._intent_cache),
+            "answerCacheSize": len(self._answer_cache),
+        }
 
     @property
     def intent_cache_size(self) -> int:
@@ -240,6 +254,7 @@ class AskService:
         ans_key = (snap.cycle_no, snap.as_of_seq, norm_q)
         cached = self._answer_cache.get(ans_key)
         if cached is not None:
+            self.cache_hits += 1
             return cached
 
         existing = self._inflight.get(ans_key)
@@ -362,6 +377,8 @@ class AskService:
             return parsed, False, "llm_intent_template"
         except (
             LLMConfigError,
+            LLMCircuitOpen,
+            LLMBudgetExceeded,
             LLMTimeout,
             LLMUnavailable,
             LLMRateLimited,
@@ -369,6 +386,7 @@ class AskService:
             LLMMalformedResponse,
             ValueError,
         ) as exc:
+            self.fallback_count += 1
             log.warning("ask_llm_fallback", extra={"error_type": type(exc).__name__})
             if fallback_guess.intent is not AskIntent.UNSUPPORTED:
                 return fallback_guess, True, "template"

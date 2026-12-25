@@ -22,16 +22,24 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from krikbuzz.app.ai.budget import AIBudgetGuard
 from krikbuzz.app.live.payload import control_frame
-from krikbuzz.domain.commentary import build_commentary_input, validate_batch_response
+from krikbuzz.domain.commentary import (
+    build_commentary_input,
+    build_deterministic_commentary,
+    is_priority_delivery,
+    validate_batch_response,
+)
 from krikbuzz.infra.db import commentary as commentary_db
 from krikbuzz.infra.db import live as live_db
 from krikbuzz.infra.db.commentary import ClaimedJob
 from krikbuzz.infra.llm import (
+    LLMBudgetExceeded,
+    LLMCircuitOpen,
     LLMConfigError,
     LLMMalformedResponse,
     LLMRateLimited,
@@ -115,6 +123,8 @@ class CommentaryWorker:
         daily_budget: int = 0,
         recovery_rpm: int = 10,
         timeout_s: float = 6.0,
+        mode: Literal["all", "priority"] = "all",
+        budget_guard: AIBudgetGuard | None = None,
         publisher: PublishCallback | None = None,
     ) -> None:
         self._sessions = sessions
@@ -127,6 +137,8 @@ class CommentaryWorker:
         self._daily_budget = max(0, daily_budget)
         self._recovery_interval_s = 60.0 / max(1, recovery_rpm)
         self._timeout_s = max(1.0, timeout_s)
+        self._mode = mode
+        self._budget_guard = budget_guard
         self._publisher = publisher
         self._wake = asyncio.Event()
         self._last_request_at = 0.0
@@ -139,6 +151,7 @@ class CommentaryWorker:
 
         # Lightweight in-memory process metrics (zero secrets/prompts).
         self.generated_count = 0
+        self.fallback_count = 0
         self.validation_rejections = 0
         self.provider_failures = 0
         self.recovery_generated = 0
@@ -162,11 +175,13 @@ class CommentaryWorker:
         )
         return {
             "enabled": self._router.is_configured("commentary"),
+            "mode": self._mode,
             "batchSize": self._batch_size,
             "maxWaitS": self._max_wait_s,
             "dailyBudget": self._daily_budget,
             "dailyRequestsUsed": self._daily_requests,
             "generated": self.generated_count,
+            "fallbackGenerated": self.fallback_count,
             "recoveryGenerated": self.recovery_generated,
             "validationRejections": self.validation_rejections,
             "providerFailures": self.provider_failures,
@@ -266,11 +281,25 @@ class CommentaryWorker:
         return len(jobs)
 
     async def _process_batch(self, jobs: list[ClaimedJob], *, is_historical: bool) -> None:
+        facts_by_seq = {j.seq: build_commentary_input(j.payload) for j in jobs}
+
+        # In `priority` mode, routine balls get instant contextual deterministic commentary
+        # (honestly tagged provider='deterministic') while high-impact balls go to the LLM.
+        if self._mode == "priority":
+            routine_jobs = [j for j in jobs if not is_priority_delivery(j.payload)]
+            ai_jobs = [j for j in jobs if is_priority_delivery(j.payload)]
+            if routine_jobs:
+                await self._write_deterministic_all(
+                    routine_jobs, facts_by_seq, model_label="priority_template"
+                )
+            jobs = ai_jobs
+            if not jobs:
+                return
+
         self._last_request_at = time.monotonic()
         self._daily_requests += 1
         self._batch_sizes.append(len(jobs))
 
-        facts_by_seq = {j.seq: build_commentary_input(j.payload) for j in jobs}
         expected_seqs = [j.seq for j in jobs]
         user_payload = json.dumps(
             [facts_by_seq[s] for s in expected_seqs], separators=(",", ":"), ensure_ascii=False
@@ -295,6 +324,16 @@ class CommentaryWorker:
             self._paused_until = time.monotonic() + 60.0
             log.warning("commentary_config_error_paused", extra={"error_type": type(exc).__name__})
             await self._delay_all(jobs, type(exc).__name__, backoff_s=60.0)
+            return
+        except LLMBudgetExceeded as exc:
+            self.provider_failures += 1
+            log.warning("commentary_budget_fallback", extra={"error_type": type(exc).__name__})
+            await self._write_deterministic_all(jobs, facts_by_seq, model_label="budget_fallback")
+            return
+        except LLMCircuitOpen as exc:
+            self.provider_failures += 1
+            log.warning("commentary_circuit_open", extra={"error_type": type(exc).__name__})
+            await self._delay_all(jobs, type(exc).__name__, backoff_s=15.0)
             return
         except (LLMTimeout, LLMUnavailable, LLMRateLimited, LLMSaturated) as exc:
             self.provider_failures += 1
@@ -366,6 +405,45 @@ class CommentaryWorker:
 
         if outbox_to_publish and self._publisher is not None:
             await self._publisher(outbox_to_publish)
+
+    async def _write_deterministic_all(
+        self,
+        jobs: list[ClaimedJob],
+        facts_by_seq: dict[int, dict[str, Any]],
+        *,
+        model_label: str,
+    ) -> None:
+        """Persist strictly grounded deterministic commentary honestly tagged as non-LLM."""
+        outbox_to_publish: list[tuple[int, str]] = []
+        async with self._sessions() as session, session.begin():
+            for job in jobs:
+                line = build_deterministic_commentary(facts_by_seq[job.seq])
+                frame = commentary_frame(
+                    cycle_no=job.cycle_no,
+                    ball_seq=job.seq,
+                    status="ready",
+                    commentary=line,
+                )
+                oid = await commentary_db.mark_ready(
+                    session,
+                    seq=job.seq,
+                    claim_token=job.claim_token,
+                    commentary_text=line,
+                    provider="deterministic",
+                    model=model_label,
+                    latency_ms=0,
+                    outbox_frame=frame,
+                )
+                if oid is not None:
+                    outbox_to_publish.append((oid, frame))
+                    self.fallback_count += 1
+        if outbox_to_publish and self._publisher is not None:
+            await self._publisher(outbox_to_publish)
+        if self._budget_guard is not None:
+            for _ in jobs:
+                await self._budget_guard.record_fallback(
+                    feature="commentary", provider="deterministic", deployment=model_label
+                )
 
     async def _delay_all(
         self, jobs: list[ClaimedJob], error_code: str, *, backoff_s: float
