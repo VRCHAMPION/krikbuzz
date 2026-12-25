@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { AskMatchPanel } from '@/features/ask/AskMatchPanel';
 import { FanChatPanel, type FanChatBridge } from '@/features/chat/FanChatPanel';
 import { LiveMatchView } from '@/features/live/LiveMatchPanel';
 import type { ChatEvent } from '@/lib/api/chat';
@@ -56,6 +57,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
         onDismissNotice={feedback.dismissNotice}
       />
       <FanChatPanel matchId={matchId} connection={connection} bridgeRef={chatBridgeRef} />
+      <AskMatchPanel matchId={matchId} view={view} />
       <LeaderboardPanel matchId={matchId} />
       <PredictionHistoryPanel matchId={matchId} />
     </>
