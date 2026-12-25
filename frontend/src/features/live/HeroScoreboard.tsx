@@ -11,12 +11,63 @@ const CONN_META: Record<Connection, { text: string; dot: string; tone: string; p
   offline: { text: 'Offline', dot: 'bg-[#FF6B76]', tone: 'text-[#FF6B76]', pulse: false },
 };
 
-function phaseLabel(legalBalls: number): string {
-  const over = Math.floor(legalBalls / 6) + 1;
-  if (legalBalls >= 120) return 'Innings complete';
-  if (over <= 6) return 'Powerplay (ov 1–6)';
-  if (over <= 15) return 'Middle overs (ov 7–15)';
-  return 'Death overs (ov 16–20)';
+export interface PhaseInfo {
+  label: string;
+  phaseBalls: number;
+  phaseTotal: number;
+  phasePct: number;
+  inningsPct: number;
+  overOfTwenty: number;
+}
+
+/**
+ * Pure cricket phase & progress calculation from exact integer legal deliveries (never decimal overs).
+ * Powerplay: 0–35 (ov 1–6, 36 balls) | Middle: 36–89 (ov 7–15, 54 balls) | Death: 90–119 (ov 16–20, 30 balls).
+ */
+export function computeInningsPhase(legalBalls: number): PhaseInfo {
+  const clamped = Math.max(0, Math.min(120, Math.trunc(legalBalls)));
+  const inningsPct = Math.round((clamped / 120) * 100);
+
+  if (clamped >= 120) {
+    return {
+      label: 'Innings complete',
+      phaseBalls: 30,
+      phaseTotal: 30,
+      phasePct: 100,
+      inningsPct: 100,
+      overOfTwenty: 20,
+    };
+  }
+  if (clamped < 36) {
+    return {
+      label: 'Powerplay',
+      phaseBalls: clamped,
+      phaseTotal: 36,
+      phasePct: Math.round((clamped / 36) * 100),
+      inningsPct,
+      overOfTwenty: Math.floor(clamped / 6) + 1,
+    };
+  }
+  if (clamped < 90) {
+    const pb = clamped - 36;
+    return {
+      label: 'Middle overs',
+      phaseBalls: pb,
+      phaseTotal: 54,
+      phasePct: Math.round((pb / 54) * 100),
+      inningsPct,
+      overOfTwenty: Math.floor(clamped / 6) + 1,
+    };
+  }
+  const pb = clamped - 90;
+  return {
+    label: 'Death overs',
+    phaseBalls: pb,
+    phaseTotal: 30,
+    phasePct: Math.round((pb / 30) * 100),
+    inningsPct,
+    overOfTwenty: Math.floor(clamped / 6) + 1,
+  };
 }
 
 function situationLine(view: LiveView): string {
@@ -52,8 +103,8 @@ export interface HeroScoreboardProps {
 }
 
 /**
- * Broadcast-grade dark stadium hero scoreboard anchoring a light editorial match centre.
- * Desktop uses a balanced three-column composition (batting team | situation & progress | opponent).
+ * Broadcast-grade dark stadium hero scoreboard.
+ * Separates Powerplay/Phase progress from total Innings progress (or Chase target progress).
  */
 export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps) {
   const conn = CONN_META[connection];
@@ -65,12 +116,10 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
   const prevInn = view?.previousInnings ?? null;
 
   const legalBalls = view?.legalBalls ?? 0;
+  const phase = computeInningsPhase(legalBalls);
   const isChase = Boolean(view && view.target !== null && view.target > 0);
-  const progressPct = view
-    ? isChase && view.target
-      ? Math.min(100, Math.round((view.runs / view.target) * 100))
-      : Math.min(100, Math.round((legalBalls / 120) * 100))
-    : 0;
+  const chasePct =
+    isChase && view && view.target ? Math.min(100, Math.round((view.runs / view.target) * 100)) : 0;
 
   const currCard = view?.scorecard?.innings.find((i) => i.number === view.innings);
   const currentOverSummary =
@@ -78,9 +127,6 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
       ? currCard.overByOver[currCard.overByOver.length - 1]
       : null;
 
-  const activeOverNo = view
-    ? Math.min(20, Math.floor(legalBalls / 6) + (legalBalls > 0 && legalBalls % 6 === 0 ? 0 : 1))
-    : 1;
   const heroBalls = view
     ? view.recent.filter((b) => (b.innings ?? view.innings) === view.innings).slice(-6)
     : [];
@@ -95,7 +141,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
         rightGlow={oppPalette?.heroGlow ?? 'rgba(196, 181, 253, 0.22)'}
       />
 
-      {/* Top meta strip — single clear simulation disclosure on all viewports */}
+      {/* Top meta strip — single clear simulation disclosure */}
       <div className="relative flex items-center justify-between gap-2 border-b border-white/10 bg-black/18 px-3.5 py-2 text-[11px] sm:px-6">
         <div className="flex min-w-0 items-center gap-1.5 font-semibold tracking-wider text-hero-muted uppercase">
           <h1 id="live-title" className="truncate text-[11px] font-bold tracking-wider uppercase">
@@ -126,7 +172,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
         </p>
       </div>
 
-      {/* Main scoreboard content */}
+      {/* Main scoreboard body */}
       <div className="relative px-3.5 py-3.5 sm:px-6 sm:py-5">
         {!view && !error && (
           <div className="py-5">
@@ -147,7 +193,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
 
         {view && (
           <>
-            {/* DESKTOP: Balanced 3-zone broadcast layout */}
+            {/* DESKTOP: Balanced 3-zone broadcast composition */}
             <div className="hidden lg:grid lg:grid-cols-12 lg:items-center lg:gap-6">
               {/* LEFT: Batting team + big score */}
               <div className="flex items-center gap-4 lg:col-span-4">
@@ -162,15 +208,14 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                     <span className="truncate text-lg font-bold tracking-tight text-white">
                       {view.battingTeam.name}
                     </span>
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase"
-                      style={{
-                        backgroundColor: 'rgba(200,245,59,0.16)',
-                        color: '#C8F53B',
-                      }}
-                    >
-                      Batting
-                    </span>
+                    {!view.result && (
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase"
+                        style={{ backgroundColor: 'rgba(200,245,59,0.16)', color: '#C8F53B' }}
+                      >
+                        Batting
+                      </span>
+                    )}
                   </div>
                   <div
                     key={`${view.cycle}-${view.runs}-${view.wickets}-${view.overs}`}
@@ -190,7 +235,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                 </div>
               </div>
 
-              {/* CENTRE: Situation, innings/chase progress & last balls */}
+              {/* CENTRE: Situation, clear separated phase vs innings progress, and Last 6 deliveries */}
               <div className="flex flex-col items-center border-x border-white/10 px-6 text-center lg:col-span-4">
                 <p
                   className={`text-sm font-bold tracking-tight ${
@@ -201,15 +246,17 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                 </p>
 
                 <div className="mt-2.5 w-full max-w-xs">
-                  <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-hero-muted tabular-nums">
+                  <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-hero-muted tabular-nums">
                     <span>
-                      {isChase ? `Chase · Target ${view.target}` : phaseLabel(legalBalls)}
+                      {isChase
+                        ? `Chase · Target ${view.target}`
+                        : `${phase.label} · ${phase.phaseBalls}/${phase.phaseTotal} balls`}
                     </span>
-                    <span>{progressPct}%</span>
+                    <span>{isChase ? `${chasePct}%` : `Innings ${phase.inningsPct}%`}</span>
                   </div>
                   <div
                     role="progressbar"
-                    aria-valuenow={progressPct}
+                    aria-valuenow={isChase ? chasePct : phase.inningsPct}
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-label={isChase ? 'Chase progress toward target' : 'Innings progress'}
@@ -218,7 +265,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                     <div
                       className="h-full rounded-full transition-[width] duration-300"
                       style={{
-                        width: `${progressPct}%`,
+                        width: `${isChase ? chasePct : phase.inningsPct}%`,
                         backgroundColor: isChase ? '#C8F53B' : (batPalette?.accent ?? '#38BDF8'),
                       }}
                     />
@@ -226,21 +273,26 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                 </div>
 
                 {heroBalls.length > 0 && (
-                  <div className="mt-3 flex items-center gap-1.5" aria-label="Latest balls">
-                    {heroBalls.map((ball) => (
-                      <span
-                        key={ball.seq}
-                        title={`Ball ${ball.label}`}
-                        className={`grid h-6 min-w-6 place-items-center rounded-full border px-1 text-[10px] font-extrabold tabular-nums ${miniBubbleClass(ball)}`}
-                      >
-                        {ball.text}
-                      </span>
-                    ))}
+                  <div className="mt-2.5 flex flex-col items-center gap-1">
+                    <span className="text-[10px] font-semibold tracking-wider text-hero-muted uppercase">
+                      Last {heroBalls.length} deliver{heroBalls.length === 1 ? 'y' : 'ies'}
+                    </span>
+                    <div className="flex items-center gap-1.5" aria-label="Last 6 deliveries">
+                      {heroBalls.map((ball) => (
+                        <span
+                          key={ball.seq}
+                          title={`Ball ${ball.label}`}
+                          className={`grid h-6 min-w-6 place-items-center rounded-full border px-1 text-[10px] font-extrabold tabular-nums ${miniBubbleClass(ball)}`}
+                        >
+                          {ball.text}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
 
-              {/* RIGHT: Opponent team + first innings total */}
+              {/* RIGHT: Opponent team + first innings score */}
               {opponentTeam && (
                 <div className="flex items-center justify-end gap-4 text-right lg:col-span-4">
                   <div className="min-w-0">
@@ -272,7 +324,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
               )}
             </div>
 
-            {/* MOBILE & TABLET: Compact broadcast layout (~210–245px height at 390px) */}
+            {/* MOBILE & TABLET: Compact broadcast layout */}
             <div className="lg:hidden">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -282,7 +334,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                       {view.battingTeam.name}
                     </p>
                     <p className="text-[11px] font-semibold tracking-wider text-lime uppercase">
-                      Batting
+                      {view.result ? 'Completed' : 'Batting'}
                     </p>
                   </div>
                 </div>
@@ -320,7 +372,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                 </div>
               )}
 
-              {/* Compact progress bar + situation */}
+              {/* Compact progress bar with accurate phase wording */}
               <div className="mt-2.5">
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                   <p
@@ -329,14 +381,16 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                     {situationLine(view)}
                   </p>
                   <span className="shrink-0 text-[11px] text-hero-muted tabular-nums">
-                    {isChase ? `${progressPct}%` : `Ov ${activeOverNo}/20`}
+                    {isChase
+                      ? `${chasePct}%`
+                      : `${phase.label} ${phase.phaseBalls}/${phase.phaseTotal}`}
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/14">
                   <div
                     className="h-full rounded-full transition-[width] duration-300"
                     style={{
-                      width: `${progressPct}%`,
+                      width: `${isChase ? chasePct : phase.inningsPct}%`,
                       backgroundColor: isChase ? '#C8F53B' : (batPalette?.accent ?? '#38BDF8'),
                     }}
                   />
@@ -344,7 +398,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
               </div>
             </div>
 
-            {/* Bottom contextual cricket metrics strip (zero raw BALL #seq clutter) */}
+            {/* Bottom contextual cricket metrics strip */}
             <dl className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-white/10 pt-2.5 text-xs tabular-nums sm:mt-4 sm:gap-x-7 sm:pt-3">
               <div className="flex items-baseline gap-1.5">
                 <dt className="font-semibold tracking-wider text-hero-muted uppercase">CRR</dt>
@@ -369,7 +423,8 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
               {view.partnership && (
                 <div className="flex items-baseline gap-1.5">
                   <dt className="font-semibold tracking-wider text-hero-muted uppercase">
-                    P&apos;ship
+                    <span className="hidden sm:inline">Partnership</span>
+                    <span className="sm:hidden">P&apos;ship</span>
                   </dt>
                   <dd className="text-sm font-bold text-white">
                     {view.partnership.runs}{' '}
