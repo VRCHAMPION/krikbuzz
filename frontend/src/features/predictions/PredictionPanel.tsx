@@ -205,7 +205,7 @@ export function PredictionPanel({
 
             {isOffline && (
               <p role="status" className="text-xs font-medium text-warn">
-                Currently disconnected. Reconnecting before accepting new predictions.
+                Reconnect to submit a prediction.
               </p>
             )}
 

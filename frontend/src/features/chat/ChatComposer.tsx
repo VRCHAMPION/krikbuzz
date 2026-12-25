@@ -6,6 +6,7 @@ import type { ChatNotice, SubmitOutcome } from './useFanChat';
 interface ChatComposerProps {
   ownerKey: string;
   isAuthenticated: boolean;
+  offline?: boolean;
   sending: boolean;
   cooldownSeconds: number;
   notice: ChatNotice | null;
@@ -16,6 +17,7 @@ interface ChatComposerProps {
 export function ChatComposer({
   ownerKey,
   isAuthenticated,
+  offline = false,
   sending,
   cooldownSeconds,
   notice,
@@ -36,7 +38,8 @@ export function ChatComposer({
   const tooLong = charCount > MAX_CHAT_CODE_POINTS;
   const trimmedEmpty = draft.trim().length === 0;
   const rateLimited = cooldownSeconds > 0;
-  const canSend = isAuthenticated && !sending && !rateLimited && !trimmedEmpty && !tooLong;
+  const canSend =
+    isAuthenticated && !offline && !sending && !rateLimited && !trimmedEmpty && !tooLong;
 
   async function handleSend() {
     if (!canSend) return;
@@ -134,6 +137,11 @@ export function ChatComposer({
         </div>
       )}
 
+      {offline && (
+        <p role="status" className="mb-2 text-xs font-medium text-warn">
+          Chat will be available when you’re back online. Your draft is kept here.
+        </p>
+      )}
       <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
         <label htmlFor="fan-chat-input" className="sr-only">
           Chat message

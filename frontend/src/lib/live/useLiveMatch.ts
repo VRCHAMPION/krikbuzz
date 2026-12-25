@@ -18,6 +18,7 @@ import {
   type LiveView,
   type Snapshot,
 } from './liveState';
+import { loadOfflineMatch, saveOfflineMatch } from '@/lib/offline/offlineStore';
 
 export type Connection = 'connecting' | 'live' | 'reconnecting' | 'stale' | 'offline';
 
@@ -62,6 +63,7 @@ export interface LiveEventListeners {
   onLeaderboardUpdated?: (event: LeaderboardUpdatedEvent) => void;
   onChat?: (event: ChatEvent) => void;
   onInningsSummary?: (event: InningsSummaryEvent) => void;
+  onLiveBall?: (ball: Ball, view: LiveView, isReplay: boolean) => void;
   onReconnected?: () => void;
 }
 
@@ -69,6 +71,8 @@ export interface LiveMatch {
   view: LiveView | null;
   connection: Connection;
   error: string | null;
+  isOfflineSnapshot: boolean;
+  offlineSavedAt: string | null;
   refreshSnapshot: () => void;
   catchUp: CatchUpSummary | null;
   dismissCatchUp: () => void;
@@ -85,11 +89,14 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
   const [view, setView] = useState<LiveView | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
   const [error, setError] = useState<string | null>(null);
+  const [isOfflineSnapshot, setIsOfflineSnapshot] = useState(false);
+  const [offlineSavedAt, setOfflineSavedAt] = useState<string | null>(null);
   const [catchUp, setCatchUp] = useState<CatchUpSummary | null>(null);
   const viewRef = useRef<LiveView | null>(null);
   const listenersRef = useRef<LiveEventListeners | undefined>(listeners);
   const refreshRef = useRef<() => void>(() => undefined);
   const shownSummaryIdsRef = useRef<Set<string>>(new Set());
+  const lastOfflineSaveAtRef = useRef(0);
 
   const dismissCatchUp = useCallback(() => setCatchUp(null), []);
 
@@ -106,6 +113,7 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
     let lastFrameAt = Date.now();
     let behind = 0;
     let hasBeenLive = false;
+    let liveReady = false;
     let replayBaseline: CatchUpBaseline | null = null;
     let replayedBalls: Ball[] = [];
     let replayOverflow = 0;
@@ -115,9 +123,26 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
     refreshRef.current = () => {
       void loadSnapshot();
     };
-    const publish = (next: LiveView) => {
+    const persistOffline = (next: LiveView, { force = false }: { force?: boolean } = {}) => {
+      const now = Date.now();
+      if (!force && now - lastOfflineSaveAtRef.current < 5_000) return;
+      lastOfflineSaveAtRef.current = now;
+      void saveOfflineMatch(matchId, next);
+    };
+    const publish = (
+      next: LiveView,
+      {
+        fromNetwork = true,
+        forcePersist = false,
+      }: { fromNetwork?: boolean; forcePersist?: boolean } = {},
+    ) => {
       viewRef.current = next;
       setView(next);
+      if (fromNetwork) {
+        setIsOfflineSnapshot(false);
+        setOfflineSavedAt(null);
+        persistOffline(next, { force: forcePersist });
+      }
     };
 
     const captureBaseline = () => {
@@ -161,11 +186,29 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
         const snapshot = await apiGet<Snapshot>(`/api/matches/${matchId}`, abort.signal);
         if (disposed) return false;
         const { view: next, outcome } = mergeSnapshot(viewRef.current, snapshot, { force });
-        if (outcome === 'accepted' || next !== viewRef.current) publish(next);
+        if (outcome === 'accepted' || next !== viewRef.current) {
+          publish(next, { fromNetwork: true, forcePersist: outcome === 'accepted' });
+        } else {
+          setIsOfflineSnapshot(false);
+          setOfflineSavedAt(null);
+        }
         setError(null);
         return true;
       } catch {
-        if (!disposed) setError('Could not load the match.');
+        if (!disposed) {
+          // If we have no view yet, attempt to show the last saved public snapshot offline.
+          if (viewRef.current === null) {
+            const stored = await loadOfflineMatch(matchId);
+            if (!disposed && viewRef.current === null && stored !== null) {
+              publish(stored.view, { fromNetwork: false });
+              setIsOfflineSnapshot(true);
+              setOfflineSavedAt(stored.savedAt);
+              setError(null);
+              return false;
+            }
+          }
+          setError('Could not load the match.');
+        }
         return false;
       }
     }
@@ -243,7 +286,14 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
           const result = applyBall(current, b);
           if (result.outcome === 'gap') return reconnect();
           if (result.outcome === 'applied') {
-            publish(result.view);
+            const important =
+              b.wicket !== null || b.inningsEnd !== null || Boolean(result.view.result);
+            publish(result.view, { fromNetwork: true, forcePersist: important });
+            listenersRef.current?.onLiveBall?.(
+              b,
+              result.view,
+              !liveReady || replayBaseline !== null,
+            );
             const overEnded = b.isLegal && b.scoreAfter.legalBalls % 6 === 0;
             if (
               result.view.needsSnapshot ||
@@ -267,6 +317,7 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
         case 'replay_complete':
           setConnection('live');
           hasBeenLive = true;
+          liveReady = true;
           finalizeCatchUp();
           void recoverPendingCommentary();
           listenersRef.current?.onReconnected?.();
@@ -367,13 +418,19 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
     };
     const onOffline = () => {
       if (disposed) return;
+      liveReady = false;
       captureBaseline();
+      if (viewRef.current) persistOffline(viewRef.current, { force: true });
       closeSocket();
       clearTimeout(retryTimer);
       setConnection('offline');
     };
+    const onPageHide = () => {
+      if (viewRef.current) persistOffline(viewRef.current, { force: true });
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('pagehide', onPageHide);
     void start();
 
     return () => {
@@ -383,11 +440,21 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
       clearInterval(staleTimer);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('pagehide', onPageHide);
       abort.abort();
       closeSocket();
     };
   }, [matchId]);
 
   const refreshSnapshot = () => refreshRef.current();
-  return { view, connection, error, refreshSnapshot, catchUp, dismissCatchUp };
+  return {
+    view,
+    connection,
+    error,
+    isOfflineSnapshot,
+    offlineSavedAt,
+    refreshSnapshot,
+    catchUp,
+    dismissCatchUp,
+  };
 }

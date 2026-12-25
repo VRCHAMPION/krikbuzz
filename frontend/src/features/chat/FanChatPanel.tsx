@@ -230,6 +230,7 @@ export const FanChatPanel = memo(function FanChatPanel({
       <ChatComposer
         ownerKey={ownerKey}
         isAuthenticated={isAuthenticated}
+        offline={connection === 'offline'}
         sending={chat.sending}
         cooldownSeconds={chat.cooldownSeconds}
         notice={chat.notice}
