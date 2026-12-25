@@ -25,13 +25,20 @@ async def test_redis_client_is_created_only_in_distributed_mode() -> None:
         assert app.state.redis is not None  # created lazily; Redis need not be running to start
 
 
-async def test_unreachable_redis_makes_readiness_fail() -> None:
+async def test_unreachable_redis_reports_degraded_without_blocking_postgres_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def db_ok(_engine: object, _timeout_s: float) -> bool:
+        return True
+
+    monkeypatch.setattr("krikbuzz.app.readiness.check_database", db_ok)
     settings = make_settings(
         event_bus="redis", redis_url="redis://127.0.0.1:1/0", ready_timeout_s=1.0
     )
     app = create_app(settings)
     async with app.router.lifespan_context(app):
-        assert await app.state.readiness.is_ready() is False
+        assert await app.state.readiness.is_ready() is True
+        assert await app.state.readiness.redis_status() is False
 
 
 def _record(message: str, **extra: object) -> logging.LogRecord:

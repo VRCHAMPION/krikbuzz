@@ -8,9 +8,16 @@ from redis.asyncio import Redis
 log = logging.getLogger(__name__)
 
 
-def create_redis(url: str) -> Redis:
-    """Create a client. Connections are opened lazily, so startup never needs Redis to be up."""
-    return Redis.from_url(url, socket_connect_timeout=2.0, socket_timeout=2.0)
+def create_redis(url: str, *, max_connections: int = 16) -> Redis:
+    """Create a bounded client. Connections open lazily, so startup never needs Redis to be up."""
+    return Redis.from_url(
+        url,
+        socket_connect_timeout=2.0,
+        socket_timeout=2.0,
+        socket_keepalive=True,
+        health_check_interval=30,
+        max_connections=max_connections,
+    )
 
 
 async def check_redis(client: Redis, timeout_s: float) -> bool:
