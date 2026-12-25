@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Download } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
 import { BrandWordmark } from '@/components/BrandMark';
 import { IconChevron, IconMoon, IconSun, IconUser } from '@/components/Icons';
 import { useTheme } from '@/components/useTheme';
 import { AuthModal, type AuthModalMode } from '@/features/auth/AuthModal';
 import { AuthModalContext } from '@/features/auth/AuthModalContext';
+import { InstallAppDialog, UpdateBanner } from '@/features/pwa/PwaControls';
+import { useInstallPrompt, useServiceWorkerUpdate } from '@/features/pwa/usePwa';
 import { useAuth } from '@/lib/auth/useAuth';
 
 function userInitials(name: string): string {
@@ -22,7 +25,10 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<AuthModalMode>('login');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const install = useInstallPrompt();
+  const swUpdate = useServiceWorkerUpdate();
 
   const openAuthModal = useCallback((mode: AuthModalMode = 'login') => {
     setModalMode(mode);
@@ -59,7 +65,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         </a>
 
         <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur-md">
-          <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-3 px-3.5 sm:px-5 lg:px-6">
+          <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-1.5 px-2.5 sm:gap-3 sm:px-5 lg:px-6">
             <Link
               to="/"
               className="inline-flex shrink-0 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
@@ -68,13 +74,25 @@ export function AppShell({ children }: { children?: ReactNode }) {
               <BrandWordmark tone={theme === 'dark' ? 'dark' : 'light'} />
             </Link>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {!install.installed && (
+                <button
+                  type="button"
+                  onClick={() => setInstallOpen(true)}
+                  aria-label="Install app"
+                  title="Install Krikbuzz Live"
+                  className="inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface-2 text-xs font-bold text-ink-2 transition hover:border-line-strong hover:text-ink sm:h-9 sm:w-auto sm:px-2.5"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Install</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
                 title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-                className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-surface-2 text-ink-2 transition hover:border-line-strong hover:text-ink"
+                className="grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface-2 text-ink-2 transition hover:border-line-strong hover:text-ink sm:h-9 sm:w-9"
               >
                 {theme === 'dark' ? <IconSun /> : <IconMoon />}
               </button>
@@ -155,6 +173,16 @@ export function AppShell({ children }: { children?: ReactNode }) {
           open={modalOpen}
           initialMode={modalMode}
           onClose={() => setModalOpen(false)}
+        />
+        <InstallAppDialog
+          open={installOpen}
+          onClose={() => setInstallOpen(false)}
+          install={install}
+        />
+        <UpdateBanner
+          open={swUpdate.updateAvailable}
+          onReload={swUpdate.applyUpdate}
+          onDismiss={swUpdate.dismissUpdate}
         />
       </div>
     </AuthModalContext.Provider>
