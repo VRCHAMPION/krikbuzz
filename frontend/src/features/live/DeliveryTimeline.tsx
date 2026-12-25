@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import type { RecentBall } from '@/lib/live/liveState';
+import { useEffect, useRef, useState } from 'react';
+import { IconChevronRight } from '@/components/Icons';
+import type { OverByOverPoint, RecentBall } from '@/lib/live/liveState';
 
 export function tokenClass(ball: RecentBall): string {
   if (ball.wicket) return 'border-wicket bg-wicket text-white';
@@ -34,9 +35,16 @@ export interface OverGroup {
   runs: number;
   wickets: number;
   legalCount: number;
+  /** True when the authoritative over total comes from overByOver (not a partial 12-ball window). */
+  isAuthoritativeTotal: boolean;
+  complete: boolean;
 }
 
-export function groupBallsByOver(recent: RecentBall[]): OverGroup[] {
+export function groupBallsByOver(
+  recent: RecentBall[],
+  overByOver?: OverByOverPoint[],
+  activeInnings?: number,
+): OverGroup[] {
   const groups: OverGroup[] = [];
   for (const ball of recent) {
     const overNo =
@@ -58,83 +66,168 @@ export function groupBallsByOver(recent: RecentBall[]): OverGroup[] {
         runs: ball.totalRuns ?? 0,
         wickets: ball.wicket ? 1 : 0,
         legalCount: isLegal ? 1 : 0,
+        isAuthoritativeTotal: false,
+        complete: false,
       });
     }
   }
+
+  // Override partial recent-window sums with authoritative backend overByOver aggregates!
+  if (overByOver && overByOver.length > 0) {
+    const byOver = new Map(overByOver.map((o) => [o.over, o]));
+    for (const g of groups) {
+      const sameInnings =
+        activeInnings === undefined || g.innings === undefined || g.innings === activeInnings;
+      const auth = sameInnings ? byOver.get(g.overNo) : undefined;
+      if (auth) {
+        g.runs = auth.runs;
+        g.wickets = auth.wickets;
+        g.legalCount = auth.legalBalls;
+        g.complete = auth.complete;
+        g.isAuthoritativeTotal = true;
+      }
+    }
+  } else {
+    for (const g of groups) {
+      g.complete = g.legalCount >= 6;
+    }
+  }
+
   return groups;
 }
 
 /**
- * Over-grouped delivery timeline using circular outcome markers.
- * Illegal deliveries (wides/no-balls) sit cleanly in their over without consuming legal ball slots.
+ * Over-grouped delivery timeline that automatically keeps the newest live over visible on mobile
+ * without hijacking scroll if the fan intentionally browses older deliveries.
  */
-export function DeliveryTimeline({ recent }: { recent: RecentBall[] }) {
+export function DeliveryTimeline({
+  recent,
+  overByOver,
+  activeInnings,
+}: {
+  recent: RecentBall[];
+  overByOver?: OverByOverPoint[];
+  activeInnings?: number;
+}) {
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
+  const [followingLive, setFollowingLive] = useState(true);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const latestSeq = recent[recent.length - 1]?.seq ?? 0;
+
   const selected = recent.find((b) => b.seq === selectedSeq) ?? null;
-  const groups = groupBallsByOver(recent);
+  const groups = groupBallsByOver(recent, overByOver, activeInnings);
+
+  // Pin horizontal scroll to the latest over whenever following live (initial load, new balls, reconnect).
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || !followingLive) return;
+    el.scrollLeft = el.scrollWidth;
+  }, [latestSeq, groups.length, followingLive]);
+
+  const handleScroll = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const distanceFromRight = el.scrollWidth - el.scrollLeft - el.clientWidth;
+    setFollowingLive(distanceFromRight <= 24);
+  };
+
+  const jumpToLive = () => {
+    const el = scrollerRef.current;
+    setFollowingLive(true);
+    if (el) {
+      el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+    }
+  };
 
   return (
     <section aria-label="Recent delivery timeline" className="ed-card p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold tracking-tight text-ink">Over-by-over timeline</h2>
-        <span className="text-xs text-muted">Tap any ball for details</span>
+        {!followingLive ? (
+          <button
+            type="button"
+            onClick={jumpToLive}
+            className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-[11px] font-bold text-accent-ink transition hover:brightness-105"
+          >
+            Back to live
+            <IconChevronRight className="h-3 w-3" />
+          </button>
+        ) : (
+          <span className="text-xs text-muted">Tap any ball for details</span>
+        )}
       </div>
 
       {recent.length === 0 ? (
         <p className="mt-3 text-xs text-muted">Waiting for the first delivery…</p>
       ) : (
         <div
-          className="no-scrollbar mt-3 flex gap-2.5 overflow-x-auto pb-1"
+          ref={scrollerRef}
+          onScroll={handleScroll}
+          // Keyboard focusable scrollable container for WCAG 2.2 AA scrollable-region-focusable
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          role="region"
           aria-label="Recent deliveries grouped by over"
+          className="no-scrollbar mt-3 flex gap-2.5 overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-focus"
         >
-          {groups.map((group, groupIdx) => (
-            <div
-              key={`${group.innings ?? 'x'}-${group.overNo}`}
-              className="flex shrink-0 flex-col gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2.5"
-            >
-              <div className="flex items-center justify-between gap-3 text-[11px] font-bold tracking-wider uppercase">
-                <span className="text-ink">Over {group.overNo}</span>
-                <span className="font-semibold tracking-normal text-muted normal-case tabular-nums">
-                  {group.runs} run{group.runs === 1 ? '' : 's'}
-                  {group.wickets > 0 ? ` · ${group.wickets} wkt` : ''}
-                  {groupIdx === groups.length - 1 && group.legalCount < 6 ? ' · live' : ''}
-                </span>
-              </div>
+          {groups.map((group, groupIdx) => {
+            const isLatestLive = groupIdx === groups.length - 1 && !group.complete;
+            const isPartialOlder =
+              groupIdx === 0 && !group.complete && !group.isAuthoritativeTotal && groups.length > 1;
 
-              <ol
-                aria-label={`Over ${group.overNo} deliveries`}
-                className="flex items-center gap-1.5"
+            return (
+              <div
+                key={`${group.innings ?? 'x'}-${group.overNo}`}
+                className={`flex shrink-0 flex-col gap-2 rounded-xl border px-3 py-2.5 ${
+                  isLatestLive ? 'border-accent/45 bg-accent-soft/45' : 'border-line bg-surface-2'
+                }`}
               >
-                {group.balls.map((ball) => {
-                  const isSelected = selectedSeq === ball.seq;
-                  const isExtra =
-                    ball.extraType === 'wide' ||
-                    ball.extraType === 'no_ball' ||
-                    /wd|nb/i.test(ball.text);
-                  return (
-                    <li key={ball.seq}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedSeq(isSelected ? null : ball.seq)}
-                        aria-pressed={isSelected}
-                        aria-label={`Ball ${ball.label}: ${outcomeDescription(ball)}`}
-                        title={`Delivery ${ball.label}`}
-                        className={`kb-ball-new grid h-8 place-items-center rounded-full border text-[11px] font-extrabold tabular-nums transition ${
-                          isExtra ? 'min-w-9 px-1.5' : 'w-8'
-                        } ${tokenClass(ball)} ${
-                          isSelected
-                            ? 'ring-2 ring-focus ring-offset-2 ring-offset-surface-2'
-                            : 'hover:brightness-95'
-                        }`}
-                      >
-                        {ball.text}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          ))}
+                <div className="flex items-center justify-between gap-3 text-[11px] font-bold tracking-wider uppercase">
+                  <span className="text-ink">Over {group.overNo}</span>
+                  <span className="font-semibold tracking-normal text-muted normal-case tabular-nums">
+                    {isPartialOlder
+                      ? `${group.balls.length} shown`
+                      : `${group.runs} run${group.runs === 1 ? '' : 's'}${
+                          group.wickets > 0 ? ` · ${group.wickets} wkt` : ''
+                        }${isLatestLive ? ' · live' : ''}`}
+                  </span>
+                </div>
+
+                <ol
+                  aria-label={`Over ${group.overNo} deliveries`}
+                  className="flex items-center gap-1.5"
+                >
+                  {group.balls.map((ball) => {
+                    const isSelected = selectedSeq === ball.seq;
+                    const isExtra =
+                      ball.extraType === 'wide' ||
+                      ball.extraType === 'no_ball' ||
+                      /wd|nb/i.test(ball.text);
+                    return (
+                      <li key={ball.seq}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSeq(isSelected ? null : ball.seq)}
+                          aria-pressed={isSelected}
+                          aria-label={`Ball ${ball.label}: ${outcomeDescription(ball)}`}
+                          title={`Delivery ${ball.label}`}
+                          className={`kb-ball-new grid h-8 place-items-center rounded-full border text-[11px] font-extrabold tabular-nums transition ${
+                            isExtra ? 'min-w-9 px-1.5' : 'w-8'
+                          } ${tokenClass(ball)} ${
+                            isSelected
+                              ? 'ring-2 ring-focus ring-offset-2 ring-offset-surface-2'
+                              : 'hover:brightness-95'
+                          }`}
+                        >
+                          {ball.text}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            );
+          })}
         </div>
       )}
 
