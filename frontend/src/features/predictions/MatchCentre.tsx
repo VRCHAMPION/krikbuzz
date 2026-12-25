@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, Share2, WifiOff } from 'lucide-react';
 import {
   IconAsk,
   IconChat,
@@ -25,9 +26,18 @@ import { DeliveryTimeline } from '@/features/live/DeliveryTimeline';
 import { FullScorecard } from '@/features/live/FullScorecard';
 import { HeroScoreboard } from '@/features/live/HeroScoreboard';
 import { CurrentPartnershipCard, MatchLeadersCard } from '@/features/live/MatchSidebarWidgets';
+import {
+  NotificationSettingsDialog,
+  NotificationToasts,
+} from '@/features/notifications/NotificationSettingsDialog';
+import { useNotifications } from '@/features/notifications/useNotifications';
+import { ShareScorecardDialog } from '@/features/share/ShareScorecardDialog';
 import type { ChatEvent } from '@/lib/api/chat';
 import type { InningsSummaryEvent } from '@/lib/api/intelligence';
+import { useAuth } from '@/lib/auth/useAuth';
+import type { Ball, LiveView } from '@/lib/live/liveState';
 import { useLiveMatch, type Connection } from '@/lib/live/useLiveMatch';
+import { clearOfflineMatchData, formatSavedTime } from '@/lib/offline/offlineStore';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { PredictionHistoryPanel } from './PredictionHistoryPanel';
 import { PredictionPanel } from './PredictionPanel';
@@ -89,16 +99,41 @@ function AnalyticsFallback() {
  */
 export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   useClearPrivatePredictionCache(matchId);
+  const { user, token } = useAuth();
   const cycleRef = useRef<number | null>(null);
   const chatBridgeRef = useRef<FanChatBridge | null>(null);
   const heroWrapRef = useRef<HTMLDivElement>(null);
   const feedback = useSettlementFeedback(matchId, cycleRef);
+  const notifications = useNotifications({
+    matchId,
+    userId: user?.id ?? null,
+    token,
+  });
 
-  const [desktopTab, setDesktopTab] = useState<DesktopTab>('overview');
-  const [mobileTab, setMobileTab] = useState<MobileTab>('live');
+  const initialTab = (() => {
+    if (typeof window === 'undefined') return 'overview' as DesktopTab;
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'scorecard' || t === 'ask' || t === 'predict' || t === 'chat' || t === 'stats') {
+      return t;
+    }
+    return 'overview' as DesktopTab;
+  })();
+
+  const [desktopTab, setDesktopTab] = useState<DesktopTab>(initialTab);
+  const [mobileTab, setMobileTab] = useState<MobileTab>(
+    initialTab === 'scorecard' ||
+      initialTab === 'ask' ||
+      initialTab === 'predict' ||
+      initialTab === 'chat'
+      ? initialTab
+      : 'live',
+  );
   const [showMiniBar, setShowMiniBar] = useState(false);
   const [missedHighlight, setMissedHighlight] = useState<number[] | undefined>(undefined);
   const [summaryEvent, setSummaryEvent] = useState<InningsSummaryEvent | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [offlineClearedMsg, setOfflineClearedMsg] = useState<string | null>(null);
 
   const onOverSettled = useCallback(
     (event: Parameters<typeof feedback.handleOverSettled>[0]) => {
@@ -120,17 +155,40 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
     chatBridgeRef.current?.onReconnect();
   }, [feedback]);
 
-  const { view, connection, error, refreshSnapshot, catchUp, dismissCatchUp } = useLiveMatch(
-    matchId,
-    {
-      onOverSettled,
-      onLeaderboardUpdated: feedback.handleLeaderboardUpdated,
-      onChat,
-      onInningsSummary,
-      onReconnected,
+  const onLiveBall = useCallback(
+    (ball: Ball, nextView: LiveView, isReplay: boolean) => {
+      notifications.notifyLiveBall(ball, {
+        battingTeamName: nextView.battingTeam.name,
+        isReplay,
+      });
     },
+    [notifications],
   );
+
+  const {
+    view,
+    connection,
+    error,
+    isOfflineSnapshot,
+    offlineSavedAt,
+    refreshSnapshot,
+    catchUp,
+    dismissCatchUp,
+  } = useLiveMatch(matchId, {
+    onOverSettled,
+    onLeaderboardUpdated: feedback.handleLeaderboardUpdated,
+    onChat,
+    onInningsSummary,
+    onLiveBall,
+    onReconnected,
+  });
   const intel = useMatchIntelligence(matchId, view, summaryEvent);
+
+  const handleClearOffline = async () => {
+    await clearOfflineMatchData(matchId);
+    setOfflineClearedMsg('Saved offline match data removed.');
+    setTimeout(() => setOfflineClearedMsg(null), 3000);
+  };
 
   useEffect(() => {
     if (view) cycleRef.current = view.cycle;
@@ -224,7 +282,64 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
 
       {/* Full-width Broadcast Hero Scoreboard */}
       <div ref={heroWrapRef}>
-        <HeroScoreboard view={view} connection={connection} error={error} />
+        <HeroScoreboard
+          view={view}
+          connection={isOfflineSnapshot ? 'offline' : connection}
+          error={error}
+        />
+      </div>
+
+      {/* Offline saved-score banner (BONUS-003.2) */}
+      {(connection === 'offline' || isOfflineSnapshot) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/45 bg-warn/10 px-3.5 py-2.5 text-xs text-ink"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <WifiOff className="h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
+            <span>
+              {view
+                ? `Offline · last updated ${offlineSavedAt ? formatSavedTime(offlineSavedAt) : 'recently'} (ball ${view.lastApplied})`
+                : "You're offline. No saved scorecard is available yet."}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={refreshSnapshot}
+            className="rounded-lg border border-warn/60 bg-surface px-2.5 py-1 font-bold text-ink hover:border-accent"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Quick match utility actions: Alerts & Share */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+        {offlineClearedMsg && (
+          <span role="status" className="mr-auto text-xs font-semibold text-ok">
+            {offlineClearedMsg}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => setNotifOpen(true)}
+          aria-label="Match alerts and offline settings"
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-bold text-ink-2 transition hover:border-accent hover:text-ink"
+        >
+          <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Alerts</span>
+        </button>
+        <button
+          type="button"
+          disabled={!view}
+          onClick={() => setShareOpen(true)}
+          aria-label="Share scorecard"
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-bold text-ink-2 transition hover:border-accent hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Share</span>
+        </button>
       </div>
 
       {/* Deterministic "While you were away" reconnection catch-up banner */}
@@ -344,7 +459,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
 
           {/* Ask the Match — always mounted */}
           <div className={visClass(mobileTab === 'ask', isAskDesktop)}>
-            <AskMatchPanel matchId={matchId} view={view} />
+            <AskMatchPanel matchId={matchId} view={view} offline={connection === 'offline'} />
           </div>
         </div>
 
@@ -478,6 +593,14 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
       </nav>
 
       <CatchMeUpDialog intel={intel} onSelectSeq={jumpToSeqs} />
+      <ShareScorecardDialog open={shareOpen} onClose={() => setShareOpen(false)} liveView={view} />
+      <NotificationSettingsDialog
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        controller={notifications}
+        onClearOffline={handleClearOffline}
+      />
+      <NotificationToasts toasts={notifications.toasts} onDismiss={notifications.dismissToast} />
     </div>
   );
 }
