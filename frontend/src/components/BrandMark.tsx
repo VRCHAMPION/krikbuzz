@@ -47,16 +47,16 @@ export function BrandWordmark({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
   const badgeClass = tone === 'dark' ? 'bg-lime text-lime-ink' : 'bg-hero text-lime';
 
   return (
-    <span className="inline-flex items-center gap-2.5 select-none">
-      <BrandMark size={34} className="shrink-0 shadow-sm" />
+    <span className="inline-flex items-center gap-1.5 select-none sm:gap-2.5">
+      <BrandMark size={30} className="shrink-0 shadow-sm sm:h-[34px] sm:w-[34px]" />
       <span className="flex items-baseline gap-1.5 leading-none">
         <span
-          className={`font-display text-[22px] font-extrabold tracking-tight uppercase ${wordClass}`}
+          className={`font-display text-[19px] font-extrabold tracking-tight uppercase sm:text-[22px] ${wordClass}`}
         >
           Krikbuzz
         </span>
         <span
-          className={`hidden min-[380px]:inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-[0.1em] uppercase ${badgeClass}`}
+          className={`hidden min-[440px]:inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-[0.1em] uppercase ${badgeClass}`}
         >
           <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
           Live

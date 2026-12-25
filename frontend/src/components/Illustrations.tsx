@@ -34,34 +34,42 @@ export function StadiumBackdrop({
       <rect width="1200" height="260" fill="url(#kb-glow-r)" />
       <rect width="1200" height="260" fill="url(#kb-flood)" />
 
-      {/* Subtle top-down cricket oval & 30-yard circle geometry */}
+      {/* Subtle top-down cricket oval, stitched seam & 30-yard circle geometry */}
       <ellipse
         cx="600"
-        cy="240"
-        rx="460"
-        ry="205"
-        stroke="rgba(255,255,255,0.06)"
+        cy="248"
+        rx="490"
+        ry="215"
+        stroke="rgba(255,255,255,0.065)"
         strokeWidth="1.2"
       />
       <ellipse
         cx="600"
-        cy="240"
-        rx="280"
-        ry="124"
-        stroke="rgba(200,245,59,0.10)"
+        cy="248"
+        rx="296"
+        ry="130"
+        stroke="rgba(200,245,59,0.11)"
         strokeWidth="1"
         strokeDasharray="6 8"
       />
-      {/* Pitch strip hint */}
+      <path
+        d="M120 220 C360 150 840 150 1080 220"
+        stroke="rgba(255,255,255,0.045)"
+        strokeWidth="1.2"
+        strokeDasharray="4 6"
+      />
+      {/* Pitch strip & creases */}
       <rect
-        x="582"
-        y="175"
-        width="36"
-        height="76"
+        x="580"
+        y="174"
+        width="40"
+        height="78"
         rx="3"
-        stroke="rgba(255,255,255,0.03)"
+        stroke="rgba(255,255,255,0.05)"
         strokeWidth="1"
       />
+      <line x1="572" y1="186" x2="628" y2="186" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+      <line x1="572" y1="240" x2="628" y2="240" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
       {/* Stadium light beams */}
       <path d="M120 -10 290 260" stroke="rgba(255,255,255,0.025)" strokeWidth="48" />
       <path d="M1080 -10 910 260" stroke="rgba(255,255,255,0.025)" strokeWidth="48" />
