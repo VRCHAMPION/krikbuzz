@@ -12,7 +12,7 @@ class LLMError(Exception):
 
 
 class LLMConfigError(LLMError):
-    """Missing or rejected API configuration/credentials/model (non-retryable)."""
+    """Missing or rejected API configuration/credentials/deployment/parameter (non-retryable)."""
 
 
 class LLMTimeout(LLMError):
@@ -28,19 +28,33 @@ class LLMRateLimited(LLMError):
 
 
 class LLMUnavailable(LLMError):
-    """Provider outage, network failure, or HTTP 5xx."""
+    """Provider outage, network failure, or HTTP 5xx/408."""
 
 
 class LLMMalformedResponse(LLMError):
-    """Provider returned unexpected payload, refusal, or invalid JSON."""
+    """Provider returned unexpected payload, refusal, content filter, or invalid JSON."""
+
+    def __init__(self, message: str = "Malformed LLM response", *, content_filtered: bool = False):
+        super().__init__(message)
+        self.content_filtered = content_filtered
 
 
 class LLMSaturated(LLMError):
     """Local bounded concurrency semaphore is full."""
 
 
+class LLMCircuitOpen(LLMError):
+    """Provider circuit breaker is open after repeated failures (non-retryable)."""
+
+
+class LLMBudgetExceeded(LLMError):
+    """Configured durable AI usage or expenditure budget is exhausted (non-retryable)."""
+
+
 def is_retryable_error(exc: BaseException) -> bool:
     """True only for temporary errors where a bounded retry may succeed."""
+    if isinstance(exc, LLMMalformedResponse) and exc.content_filtered:
+        return False
     return isinstance(exc, (LLMTimeout, LLMUnavailable, LLMRateLimited, LLMMalformedResponse))
 
 
@@ -52,6 +66,9 @@ class LLMResponse:
     latency_ms: int
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    finish_reason: str | None = None
     attempts: int = 1
 
 
