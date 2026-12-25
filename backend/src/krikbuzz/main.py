@@ -19,6 +19,7 @@ from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
 from krikbuzz.api.http import ask, auth, chat, commentary, health, live, predictions
 from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
+from krikbuzz.app.ai import AIBudgetGuard, BudgetPolicy
 from krikbuzz.app.ask import AskService
 from krikbuzz.app.auth.passwords import PasswordService
 from krikbuzz.app.auth.service import AuthService
@@ -72,10 +73,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.limiter = limiter
     app.state.predictions = PredictionService(session_factory, limiter)
     # Reuse a pre-injected router/moderation service if a test supplied one via app.state.
+    ai_budget = AIBudgetGuard(session_factory, BudgetPolicy.from_settings(settings))
+    app.state.ai_budget = ai_budget
     llm_router: LLMRouter | None = getattr(app.state, "llm_router", None)
     owns_router = llm_router is None
     if llm_router is None:
         llm_router = build_llm_router(settings)
+        llm_router.set_budget_guard(ai_budget)
         app.state.llm_router = llm_router
     moderation: ModerationService | None = getattr(app.state, "moderation", None)
     if moderation is None:
@@ -122,6 +126,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         daily_budget=settings.ai_commentary_daily_budget,
         recovery_rpm=settings.ai_commentary_recovery_rpm,
         timeout_s=max(2.0, settings.ai_timeout_s),
+        mode=settings.ai_commentary_mode,
+        budget_guard=ai_budget if owns_router else None,
     )
     app.state.commentary_worker = commentary_worker
     runtime: LiveRuntime | None = None

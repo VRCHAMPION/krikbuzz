@@ -194,6 +194,8 @@ async def admin_status(
 ) -> JSONResponse:
     moderation = getattr(request.app.state, "moderation", None)
     llm_router = getattr(request.app.state, "llm_router", None)
+    ai_budget = getattr(request.app.state, "ai_budget", None)
+    ask_service = getattr(request.app.state, "ask", None)
     commentary_worker = getattr(request.app.state, "commentary_worker", None)
     body: dict[str, Any] = {"simulator": await _simulator_view(live), "instance": live.metrics()}
     if moderation is not None:
@@ -203,6 +205,13 @@ async def admin_status(
         }
     if llm_router is not None:
         body["ai"] = llm_router.status_snapshot()
+    if ai_budget is not None:
+        try:
+            body["aiBudget"] = await ai_budget.status_snapshot()
+        except Exception as exc:
+            body["aiBudget"] = {"error": type(exc).__name__}
+    if ask_service is not None and hasattr(ask_service, "metrics"):
+        body["ask"] = ask_service.metrics()
     if commentary_worker is not None:
         async with request.app.state.session_factory() as session:
             db_stats = await commentary_db.commentary_stats(session)
