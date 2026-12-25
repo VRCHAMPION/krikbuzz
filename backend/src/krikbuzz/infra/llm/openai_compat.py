@@ -55,11 +55,16 @@ class OpenAICompatibleProvider:
         self.model = model.strip()
         self.base_url = base_url.rstrip("/")
         self._endpoint = f"{self.base_url}/chat/completions"
-        self._semaphore = asyncio.Semaphore(max(1, max_concurrency))
+        limit = max(1, max_concurrency)
+        self._semaphore = asyncio.Semaphore(limit)
         self._acquire_timeout_s = max(0.05, acquire_timeout_s)
         self._client = httpx.AsyncClient(
             transport=transport,
             follow_redirects=False,
+            limits=httpx.Limits(
+                max_connections=limit * 2,
+                max_keepalive_connections=limit,
+            ),
         )
 
     async def generate_json(

@@ -16,17 +16,27 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from krikbuzz.config import Settings
+from krikbuzz.infra.db.connect import prepare_asyncpg_connection
 
 
 def create_engine(settings: Settings) -> AsyncEngine:
     """Create the engine. No connection is opened until first use."""
-    return create_async_engine(
+    spec = prepare_asyncpg_connection(
         settings.database_url,
+        ssl_mode=settings.db_ssl_mode,
+        ssl_ca_file=settings.db_ssl_ca_file,
+        connect_timeout_s=settings.db_connect_timeout_s,
+        statement_timeout_ms=settings.db_statement_timeout_ms,
+        is_production=settings.is_production,
+    )
+    return create_async_engine(
+        spec.url,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
+        pool_timeout=settings.db_pool_timeout_s,
+        pool_recycle=settings.db_pool_recycle_s,
         pool_pre_ping=True,
-        # Fail fast instead of letting requests hang when the database is unreachable.
-        connect_args={"timeout": settings.db_connect_timeout_s},
+        connect_args=spec.connect_args,
     )
 
 

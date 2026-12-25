@@ -26,9 +26,18 @@ class Settings(BaseSettings):
 
     # Required: there is deliberately no default, so a missing database fails at startup.
     database_url: str
+    # Optional higher-privilege URL used only by Alembic migrations.
+    migration_database_url: str | None = None
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=5, ge=0, le=50)
+    db_pool_timeout_s: float = Field(default=10.0, gt=0, le=60)
+    db_pool_recycle_s: int = Field(default=1800, ge=60, le=86400)
     db_connect_timeout_s: float = Field(default=3.0, gt=0, le=30)
+    db_statement_timeout_ms: int = Field(default=0, ge=0, le=120_000)
+    # TLS mode for PostgreSQL connections: "" (defer to URL sslmode or disable),
+    # "disable" (isolated internal Docker network / loopback only), "verify-ca", "verify-full".
+    db_ssl_mode: Literal["", "disable", "require", "verify-ca", "verify-full"] = ""
+    db_ssl_ca_file: str | None = None
 
     # Redis is only used in distributed mode (event_bus="redis").
     event_bus: Literal["local", "redis"] = "local"
@@ -153,6 +162,16 @@ class Settings(BaseSettings):
     def _blank_secret_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
 
+    @field_validator("migration_database_url", "db_ssl_ca_file", mode="before")
+    @classmethod
+    def _blank_optional_str_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("db_ssl_mode", mode="before")
+    @classmethod
+    def _normalize_ssl_mode(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
     @field_validator("jwt_secret")
     @classmethod
     def _require_strong_secret(cls, value: SecretStr | None) -> SecretStr | None:
@@ -162,9 +181,11 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET is too repetitive; generate one with generate-secret")
         return value
 
-    @field_validator("database_url")
+    @field_validator("database_url", "migration_database_url")
     @classmethod
-    def _require_asyncpg_url(cls, value: str) -> str:
+    def _require_asyncpg_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         try:
             url = make_url(value)
         except Exception as exc:  # the message never echoes the URL, which may hold a password
@@ -172,6 +193,30 @@ class Settings(BaseSettings):
         if url.drivername != "postgresql+asyncpg":
             raise ValueError("DATABASE_URL must use the 'postgresql+asyncpg' driver")
         return value
+
+    @model_validator(mode="after")
+    def _check_database_tls(self) -> Self:
+        # Validate TLS combination early at startup without echoing credentials.
+        from krikbuzz.infra.db.connect import prepare_asyncpg_connection
+
+        prepare_asyncpg_connection(
+            self.database_url,
+            ssl_mode=self.db_ssl_mode,
+            ssl_ca_file=self.db_ssl_ca_file,
+            connect_timeout_s=self.db_connect_timeout_s,
+            statement_timeout_ms=self.db_statement_timeout_ms,
+            is_production=self.is_production,
+        )
+        if self.migration_database_url is not None:
+            prepare_asyncpg_connection(
+                self.migration_database_url,
+                ssl_mode=self.db_ssl_mode,
+                ssl_ca_file=self.db_ssl_ca_file,
+                connect_timeout_s=self.db_connect_timeout_s,
+                is_production=self.is_production,
+                for_migrations=True,
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_production_auth(self) -> Self:
