@@ -173,7 +173,7 @@ describe('MatchIntelligencePanel', () => {
     );
 
     await screen.findByText(/Indus Monsoons 42\/1 \(5\.2\) — Match 2/);
-    expect(screen.getByText(/Match data · Deterministic/)).toBeInTheDocument();
+    expect(screen.getByText(/Calculated from match data/)).toBeInTheDocument();
     expect(screen.getByText(/Prev: Match 1/)).toBeInTheDocument();
 
     // Turning points tab shows explicit analytical observation badge.

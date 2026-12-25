@@ -117,7 +117,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     expect(screen.getByRole('radio', { name: /0–5 runs/ })).toBeDisabled();
     expect(screen.queryByRole('heading', { name: 'My Predictions' })).not.toBeInTheDocument();
     expect(
-      await screen.findByText(/No settled predictions in this match yet/i),
+      await screen.findByText(/Rankings update automatically once an over prediction settles/i),
     ).toBeInTheDocument();
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
