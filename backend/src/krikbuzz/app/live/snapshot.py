@@ -11,6 +11,7 @@ from krikbuzz.domain.cricket.stats import (
     batting_card,
     bowling_card,
     current_partnership,
+    dismissal_text,
     overs_display,
     player_name,
     team_stats,
@@ -152,11 +153,22 @@ def build_snapshot(
     for i, d in enumerate(recent):
         seq = latest_seq - (len(recent) - 1 - i)
         cinfo = cmap.get(seq)
+        d_inn = state.innings[d.innings - 1]
+        wkt_text = (
+            dismissal_text(state, d_inn, d.dismissed_id) if d.dismissed_id is not None else None
+        )
         recent_items.append(
             {
                 "seq": seq,
                 "label": d.label,
                 "innings": d.innings,
+                "over": d.over_no,
+                "legalBallsInOver": d.legal_in_over,
+                "isLegal": d.is_legal,
+                "batterName": player_name(state, d.striker_id),
+                "bowlerName": player_name(state, d.bowler_id),
+                "scoreAfterText": f"{d.runs_after}/{d.wickets_after}",
+                "wicketText": wkt_text,
                 "runsOffBat": d.outcome.bat_runs,
                 "extraType": d.outcome.extra.value,
                 "totalRuns": d.total_runs,
@@ -209,7 +221,16 @@ def build_snapshot(
             ),
             "currentOver": {"number": inn.over_no, "balls": live_over},
             "partnership": (
-                {"runs": partnership.runs, "balls": partnership.balls} if partnership else None
+                {
+                    "runs": partnership.runs,
+                    "balls": partnership.balls,
+                    "batters": [
+                        {"id": pid, "name": player_name(state, pid)}
+                        for pid in partnership.batter_ids
+                    ],
+                }
+                if partnership
+                else None
             ),
             "previousInnings": (
                 {

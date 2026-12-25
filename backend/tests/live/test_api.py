@@ -54,6 +54,16 @@ async def test_snapshot_reports_one_consistent_point(server: Server) -> None:
     assert snap["latestSeq"] == 20 and snap["cycleStartSeq"] == 1
     assert snap["cycle"]["no"] == 1 and snap["scoreboard"]["innings"] == 1
     assert snap["recent"][-1]["seq"] == 20
+    last_recent = snap["recent"][-1]
+    assert last_recent["batterName"] and last_recent["bowlerName"]
+    assert isinstance(last_recent["over"], int) and last_recent["over"] >= 1
+    assert isinstance(last_recent["legalBallsInOver"], int)
+    assert isinstance(last_recent["isLegal"], bool)
+    assert "/" in last_recent["scoreAfterText"]
+    assert "wicketText" in last_recent
+    partnership = snap["scoreboard"]["partnership"]
+    assert partnership is not None and len(partnership["batters"]) == 2
+    assert all(b["id"] and b["name"] for b in partnership["batters"])
     assert snap["scoreboard"]["striker"]["name"] and snap["scoreboard"]["bowler"]["name"]
     text = json.dumps(snap)
     assert "password" not in text and "jwt" not in text.lower()
