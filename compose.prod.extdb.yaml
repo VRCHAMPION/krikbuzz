@@ -1,0 +1,201 @@
+# Mode B: Low-memory production stack with EXTERNAL managed PostgreSQL (no local postgres or redis).
+# Designed for Azure Standard_B2ats_v2 (2 vCPU, 1 GiB RAM) + PostgreSQL Flexible Server B1ms (PG 18).
+#
+# Key properties:
+#   - ZERO local PostgreSQL container and ZERO local database volume.
+#   - ZERO Redis container (single instance uses LocalBus + PostgreSQL; all auth/rate-limits/state
+#     are PostgreSQL-backed). Add `-f compose.prod.extdb-scale.yaml` for Mode C (Redis + 2 backends).
+#   - Steady-state container memory caps: backend 480m + caddy 96m = 576 MiB (~448 MiB OS headroom).
+#   - Supports prebuilt immutable images (BACKEND_IMAGE / EDGE_IMAGE) with zero build on the VM.
+#   - Enforces DB_SSL_MODE=verify-full by default for external TLS connections.
+#
+# Usage:
+#   docker compose -f compose.prod.extdb.yaml --env-file .env.production up -d --wait
+
+name: krikbuzz-extdb
+
+x-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-extdb-env: &extdb-env
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to your external postgresql+asyncpg URL}
+  APP_ENV: ${APP_ENV:-production}
+  DB_SSL_MODE: ${DB_SSL_MODE:-verify-full}
+  DB_SSL_CA_FILE: ${DB_SSL_CA_FILE:-}
+  DB_CONNECT_TIMEOUT_S: ${DB_CONNECT_TIMEOUT_S:-5.0}
+
+services:
+  migrate:
+    image: ${BACKEND_IMAGE:-krikbuzz-backend:${IMAGE_TAG:-latest}}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *extdb-env
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+    networks:
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 1.0
+    logging: *bounded-logging
+    restart: "no"
+
+  backend:
+    image: ${BACKEND_IMAGE:-krikbuzz-backend:${IMAGE_TAG:-latest}}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    restart: unless-stopped
+    environment:
+      <<: *extdb-env
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.production}
+      ACCESS_TOKEN_TTL_MINUTES: ${ACCESS_TOKEN_TTL_MINUTES:-1440}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS in .env.production}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.29.0.0/24}
+      # Single-instance mode uses in-process LocalBus + PostgreSQL tail poll (zero Redis required).
+      EVENT_BUS: ${EVENT_BUS:-local}
+      REDIS_URL: ${REDIS_URL:-}
+      SIMULATOR_ENABLED: ${SIMULATOR_ENABLED:-true}
+      SIMULATOR_INTERVAL_MS: ${SIMULATOR_INTERVAL_MS:-2800}
+      TAIL_POLL_MS: ${TAIL_POLL_MS:-300}
+      WS_RING_SIZE: ${WS_RING_SIZE:-512}
+      WS_QUEUE_SIZE: ${WS_QUEUE_SIZE:-128}
+      WS_PENDING_MAX: ${WS_PENDING_MAX:-500}
+      REPLAY_CONCURRENCY: ${REPLAY_CONCURRENCY:-4}
+      HISTORY_CONCURRENCY: ${HISTORY_CONCURRENCY:-2}
+      # Conservative connection budget for B1ms (max 8 pooled connections per backend).
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-3}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+      DB_POOL_TIMEOUT_S: ${DB_POOL_TIMEOUT_S:-10.0}
+      DB_POOL_RECYCLE_S: ${DB_POOL_RECYCLE_S:-1800}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-15000}
+      # AI / LLM provider settings (safe disabled default fails closed for chat moderation).
+      AI_PROVIDER: ${AI_PROVIDER:-disabled}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_TIMEOUT_S: ${AI_TIMEOUT_S:-4.0}
+      AI_MAX_CONCURRENCY: ${AI_MAX_CONCURRENCY:-4}
+      AI_MODERATION_PROVIDER: ${AI_MODERATION_PROVIDER:-}
+      AI_MODERATION_MODEL: ${AI_MODERATION_MODEL:-}
+      AI_MODERATION_API_KEY: ${AI_MODERATION_API_KEY:-}
+      AI_MODERATION_BASE_URL: ${AI_MODERATION_BASE_URL:-}
+      AI_MODERATION_MAX_TOKENS: ${AI_MODERATION_MAX_TOKENS:-64}
+      AI_MODERATION_MAX_CONCURRENCY: ${AI_MODERATION_MAX_CONCURRENCY:-2}
+      AI_COMMENTARY_MODEL: ${AI_COMMENTARY_MODEL:-}
+      AI_COMMENTARY_MAX_TOKENS: ${AI_COMMENTARY_MAX_TOKENS:-120}
+      AI_COMMENTARY_MAX_CONCURRENCY: ${AI_COMMENTARY_MAX_CONCURRENCY:-2}
+      AI_COMMENTARY_BATCH_SIZE: ${AI_COMMENTARY_BATCH_SIZE:-4}
+      AI_COMMENTARY_MAX_WAIT_S: ${AI_COMMENTARY_MAX_WAIT_S:-9.0}
+      AI_COMMENTARY_MIN_SPACING_S: ${AI_COMMENTARY_MIN_SPACING_S:-0.0}
+      AI_COMMENTARY_DAILY_BUDGET: ${AI_COMMENTARY_DAILY_BUDGET:-0}
+      AI_COMMENTARY_RECOVERY_RPM: ${AI_COMMENTARY_RECOVERY_RPM:-10}
+      AI_ASK_MODEL: ${AI_ASK_MODEL:-}
+      AI_ASK_MAX_TOKENS: ${AI_ASK_MAX_TOKENS:-256}
+      AI_ASK_MAX_CONCURRENCY: ${AI_ASK_MAX_CONCURRENCY:-2}
+      AI_ASK_PHRASE_ENABLED: ${AI_ASK_PHRASE_ENABLED:-false}
+      ASK_RATE_LIMIT: ${ASK_RATE_LIMIT:-10}
+      ASK_RATE_WINDOW_S: ${ASK_RATE_WINDOW_S:-60}
+      AI_SUMMARY_MODEL: ${AI_SUMMARY_MODEL:-}
+      AI_SUMMARY_MAX_TOKENS: ${AI_SUMMARY_MAX_TOKENS:-256}
+      AI_SUMMARY_MAX_CONCURRENCY: ${AI_SUMMARY_MAX_CONCURRENCY:-1}
+    networks:
+      - edge
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 4096
+    mem_limit: ${BACKEND_MEM_LIMIT:-480m}
+    mem_reservation: 192m
+    cpus: 1.5
+    stop_grace_period: 25s
+    logging: *bounded-logging
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/ready', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+
+  caddy:
+    image: ${EDGE_IMAGE:-krikbuzz-edge:${IMAGE_TAG:-latest}}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.caddy
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-krikbuzz.krrishbhanushali.tech}
+      BACKEND_UPSTREAMS: ${BACKEND_UPSTREAMS:-backend:8000}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+    depends_on:
+      backend:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    ulimits:
+      nofile:
+        soft: 8192
+        hard: 8192
+    mem_limit: ${CADDY_MEM_LIMIT:-96m}
+    mem_reservation: 32m
+    cpus: 0.5
+    logging: *bounded-logging
+
+networks:
+  # Fixed subnet so TRUSTED_PROXIES trusts X-Forwarded-For only from Caddy.
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

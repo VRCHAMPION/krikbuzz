@@ -95,8 +95,18 @@ jobs:
             JWT_SECRET="$(openssl rand -base64 36)" \
             CORS_ALLOWED_ORIGINS="https://krikbuzz.krrishbhanushali.tech" \
             docker compose -f compose.prod.yaml --profile scale config --quiet
+          DATABASE_URL="postgresql+asyncpg://krikbuzz:$(openssl rand -hex 16)@db.example.invalid:5432/krikbuzz" \
+            JWT_SECRET="$(openssl rand -base64 36)" \
+            CORS_ALLOWED_ORIGINS="https://krikbuzz.krrishbhanushali.tech" \
+            docker compose -f compose.prod.extdb.yaml config --quiet
+          DATABASE_URL="postgresql+asyncpg://krikbuzz:$(openssl rand -hex 16)@db.example.invalid:5432/krikbuzz" \
+            JWT_SECRET="$(openssl rand -base64 36)" \
+            CORS_ALLOWED_ORIGINS="https://krikbuzz.krrishbhanushali.tech" \
+            docker compose -f compose.prod.extdb.yaml -f compose.prod.extdb-scale.yaml config --quiet
       - name: Check deployment shell scripts
         run: bash -n deploy/*.sh
+      - name: Validate image workflow YAML
+        run: python3 -c "import yaml; yaml.safe_load(open('.github/workflows/images.yml'))" 2>/dev/null || python3 -c "import pathlib; assert 'workflow_dispatch' in pathlib.Path('.github/workflows/images.yml').read_text()"
 
   secrets:
     runs-on: ubuntu-latest

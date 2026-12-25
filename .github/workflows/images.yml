@@ -1,0 +1,102 @@
+name: Build Production Images
+
+# Manual trigger only so ordinary commits never publish container images.
+# Builds linux/amd64 images and pushes immutable sha-<short> tags to GHCR using GITHUB_TOKEN.
+# Runtime hosting remains on Azure VM. ARM64 is intentionally excluded until verified on ARM hardware.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_suffix:
+        description: "Optional suffix appended to the sha tag (e.g. rc1)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out trusted repository ref
+        uses: actions/checkout@v4
+
+      - name: Compute immutable image tag
+        id: meta
+        env:
+          SUFFIX: ${{ inputs.tag_suffix }}
+        run: |
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          OWNER_LOWER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          TAG="sha-${SHORT_SHA}"
+          if [[ -n "${SUFFIX}" ]]; then
+            SAFE_SUFFIX="$(echo "${SUFFIX}" | tr -cd 'a-zA-Z0-9._-')"
+            TAG="${TAG}-${SAFE_SUFFIX}"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "owner=${OWNER_LOWER}" >> "${GITHUB_OUTPUT}"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend image (linux/amd64)
+        id: backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile.prod
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/krikbuzz-backend:${{ steps.meta.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+          cache-from: type=gha,scope=backend-amd64
+          cache-to: type=gha,mode=max,scope=backend-amd64
+
+      - name: Build and push Caddy edge image (linux/amd64)
+        id: edge
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./deploy/Dockerfile.caddy
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            VITE_API_BASE_URL=
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/krikbuzz-edge:${{ steps.meta.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+          cache-from: type=gha,scope=edge-amd64
+          cache-to: type=gha,mode=max,scope=edge-amd64
+
+      - name: Write pinned image digest summary
+        run: |
+          {
+            echo "### Published Production Images (linux/amd64)"
+            echo ""
+            echo "- \`BACKEND_IMAGE=ghcr.io/${{ steps.meta.outputs.owner }}/krikbuzz-backend@${{ steps.backend.outputs.digest }}\`"
+            echo "- \`EDGE_IMAGE=ghcr.io/${{ steps.meta.outputs.owner }}/krikbuzz-edge@${{ steps.edge.outputs.digest }}\`"
+            echo "- Tag: \`${{ steps.meta.outputs.tag }}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"

@@ -24,6 +24,10 @@ tmp-deploy/
 deploy/.current_tag
 deploy/.prev_tag
 deploy/.last_good_tag
+deploy/.current_backend_image
+deploy/.current_edge_image
+deploy/.prev_backend_image
+deploy/.prev_edge_image
 
 # Python
 __pycache__/
