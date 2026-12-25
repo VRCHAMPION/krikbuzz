@@ -32,6 +32,30 @@ def _line(state: MatchState, inn: InningsState, player_id: str | None) -> dict[s
     }
 
 
+def _over_by_over(inn: InningsState) -> list[dict[str, Any]]:
+    rows = [
+        {
+            "over": o.over_no,
+            "runs": o.runs,
+            "wickets": o.wickets,
+            "legalBalls": o.legal_balls,
+            "complete": o.complete,
+        }
+        for o in inn.overs
+    ]
+    if inn.ended is None and inn.over_attempts > 0:
+        rows.append(
+            {
+                "over": inn.over_no,
+                "runs": inn.over_runs,
+                "wickets": inn.over_wickets,
+                "legalBalls": inn.over_legal,
+                "complete": False,
+            }
+        )
+    return rows
+
+
 def _innings_card(state: MatchState, inn: InningsState) -> dict[str, Any]:
     stats = team_stats(inn)
     team = state.setup.team(inn.batting_team_id)
@@ -94,6 +118,7 @@ def _innings_card(state: MatchState, inn: InningsState) -> dict[str, Any]:
             }
             for r in bowling_card(state, inn)
         ],
+        "overByOver": _over_by_over(inn),
     }
 
 

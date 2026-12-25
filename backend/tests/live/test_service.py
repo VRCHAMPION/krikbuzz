@@ -407,6 +407,8 @@ async def test_snapshot_matches_the_committed_stream(
     assert snap["simulated"] is True and snap["matchId"] == "demo"
     card = snap["scorecard"]["innings"][0]
     assert sum(r["runs"] for r in card["batting"]) + card["extras"]["total"] == card["runs"]
+    assert sum(o["runs"] for o in card["overByOver"]) == card["runs"]
+    assert sum(o["wickets"] for o in card["overByOver"]) == card["wickets"]
 
 
 async def test_snapshot_is_consistent_while_deliveries_commit(
