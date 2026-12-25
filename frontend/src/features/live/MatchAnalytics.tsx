@@ -89,6 +89,33 @@ export function buildScoringBreakdown(inn: ScorecardInnings): BreakdownPart[] {
   ];
 }
 
+export function buildPhaseStats(inn: ScorecardInnings): Array<{
+  label: string;
+  range: string;
+  runs: number;
+  wickets: number;
+  oversPlayed: number;
+}> {
+  const overs = inn.overByOver ?? [];
+  const defs = [
+    { label: 'Powerplay', range: 'Overs 1–6', min: 1, max: 6 },
+    { label: 'Middle overs', range: 'Overs 7–15', min: 7, max: 15 },
+    { label: 'Death overs', range: 'Overs 16–20', min: 16, max: 20 },
+  ];
+  return defs
+    .map((d) => {
+      const slice = overs.filter((o) => o.over >= d.min && o.over <= d.max);
+      return {
+        label: d.label,
+        range: d.range,
+        runs: slice.reduce((s, o) => s + o.runs, 0),
+        wickets: slice.reduce((s, o) => s + o.wickets, 0),
+        oversPlayed: slice.length,
+      };
+    })
+    .filter((p) => p.oversPlayed > 0);
+}
+
 /**
  * Interactive cricket analytics (lazy-loaded so Recharts never bloats the initial landing chunk).
  * Charts use exclusively authoritative over-by-over and scoring totals from the match state.
@@ -120,6 +147,7 @@ export function MatchAnalytics({
   const manhattan = buildManhattanData(activeInn);
   const worm = buildWormData(inningsList);
   const breakdown = buildScoringBreakdown(activeInn);
+  const phases = buildPhaseStats(activeInn);
   const totalRuns = activeInn.runs;
 
   const inn1 = inningsList.find((i) => i.number === 1);
@@ -193,7 +221,7 @@ export function MatchAnalytics({
                     formatter={(val, _name, item) => {
                       const p = item.payload as ManhattanRow;
                       return [
-                        `${String(val)} runs${p.wickets > 0 ? ` · ${p.wickets} wkt` : ''}${p.complete ? '' : ' (live)'}`,
+                        `${String(val)} runs${p.wickets > 0 ? ` · ${p.wickets} wkt` : ''}${p.complete ? '' : ` (partial, ${p.legalBalls} legal ball${p.legalBalls === 1 ? '' : 's'})`}`,
                         `Over ${p.over}`,
                       ];
                     }}
@@ -305,7 +333,7 @@ export function MatchAnalytics({
                   />
                   {inn1 && (
                     <Line
-                      type="monotone"
+                      type="linear"
                       isAnimationActive={false}
                       dataKey="inn1"
                       name={`${inn1.battingTeam.code} (Inn 1)`}
@@ -313,6 +341,13 @@ export function MatchAnalytics({
                       strokeWidth={2.5}
                       dot={(props) => {
                         const payload = props.payload as WormRow;
+                        if (
+                          payload.inn1 === null ||
+                          payload.inn1 === undefined ||
+                          !Number.isFinite(Number(props.cy))
+                        ) {
+                          return <g key={`i1-empty-${payload.overNo}`} />;
+                        }
                         if (!payload.inn1Wkts) {
                           return (
                             <circle
@@ -340,7 +375,7 @@ export function MatchAnalytics({
                   )}
                   {inn2 && (
                     <Line
-                      type="monotone"
+                      type="linear"
                       isAnimationActive={false}
                       dataKey="inn2"
                       name={`${inn2.battingTeam.code} (Inn 2)`}
@@ -348,6 +383,13 @@ export function MatchAnalytics({
                       strokeWidth={2.5}
                       dot={(props) => {
                         const payload = props.payload as WormRow;
+                        if (
+                          payload.inn2 === null ||
+                          payload.inn2 === undefined ||
+                          !Number.isFinite(Number(props.cy))
+                        ) {
+                          return <g key={`i2-empty-${payload.overNo}`} />;
+                        }
                         if (!payload.inn2Wkts) {
                           return (
                             <circle
@@ -427,6 +469,36 @@ export function MatchAnalytics({
           ))}
         </dl>
       </div>
+
+      {/* Phase breakdown (Powerplay / Middle / Death — real overByOver sums only) */}
+      {phases.length > 0 && (
+        <div className="ed-card p-4">
+          <h2 className="text-sm font-bold tracking-tight text-ink">
+            Phase breakdown · {activeInn.battingTeam.code}
+          </h2>
+          <dl className="mt-3 grid grid-cols-1 gap-2.5 text-xs tabular-nums sm:grid-cols-3">
+            {phases.map((ph) => (
+              <div
+                key={ph.label}
+                className="rounded-lg border border-line bg-surface-2 px-3 py-2.5"
+              >
+                <dt className="flex items-baseline justify-between gap-2 font-semibold text-muted">
+                  <span>{ph.label}</span>
+                  <span className="text-[11px] font-normal">{ph.range}</span>
+                </dt>
+                <dd className="mt-1 flex items-baseline gap-2">
+                  <span className="font-display text-2xl font-extrabold leading-none text-ink">
+                    {ph.runs}/{ph.wickets}
+                  </span>
+                  <span className="text-[11px] text-muted">
+                    ({ph.oversPlayed} ov{ph.oversPlayed === 1 ? '' : 's'})
+                  </span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
     </section>
   );
 }

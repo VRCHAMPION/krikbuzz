@@ -1,87 +1,208 @@
 import { useRef, useState } from 'react';
 import { IconChevronUp } from '@/components/Icons';
-import type { RecentBall } from '@/lib/live/liveState';
+import type { OverByOverPoint, RecentBall } from '@/lib/live/liveState';
 import { tokenClass } from './DeliveryTimeline';
+
+export type CommentaryFilter = 'all' | 'wickets' | 'fours' | 'sixes' | 'extras';
+
+const FILTERS: ReadonlyArray<{ id: CommentaryFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'wickets', label: 'Wickets' },
+  { id: 'fours', label: 'Fours' },
+  { id: 'sixes', label: 'Sixes' },
+  { id: 'extras', label: 'Extras' },
+];
 
 function overNumberOf(ball: RecentBall): number {
   if (typeof ball.over === 'number' && ball.over >= 1) return ball.over;
   return (Number(ball.label.split('.')[0]) || 0) + 1;
 }
 
+export function matchesCommentaryFilter(ball: RecentBall, filter: CommentaryFilter): boolean {
+  switch (filter) {
+    case 'wickets':
+      return ball.wicket;
+    case 'fours':
+      return ball.boundaryKind === 4 || ball.text === '4';
+    case 'sixes':
+      return ball.boundaryKind === 6 || ball.text === '6';
+    case 'extras':
+      return Boolean(ball.extraType && ball.extraType !== 'none');
+    default:
+      return true;
+  }
+}
+
 /**
- * Editorial ball-by-ball commentary feed with over summary strips, distinct boundary/wicket
- * highlights, honest AI status badges, and a working "Back to live" jump control.
+ * Editorial ball-by-ball commentary feed with working filters, over selector,
+ * authoritative overByOver summaries, and a "Back to live" control.
  */
 export function CommentaryFeed({
   recent,
+  overByOver,
+  activeInnings,
   compact = false,
+  highlightSeqs,
+  onClearHighlight,
 }: {
   recent: RecentBall[];
+  overByOver?: OverByOverPoint[];
+  activeInnings?: number;
   compact?: boolean;
+  highlightSeqs?: number[];
+  onClearHighlight?: () => void;
 }) {
-  const ordered = recent.slice().reverse();
+  const [filter, setFilter] = useState<CommentaryFilter>('all');
+  const [selectedOver, setSelectedOver] = useState<string>('all');
   const topRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [scrolledAway, setScrolledAway] = useState(false);
 
+  const highlightSet = highlightSeqs && highlightSeqs.length > 0 ? new Set(highlightSeqs) : null;
+  const orderedAll = recent.slice().reverse();
+  const availableOvers = Array.from(new Set(orderedAll.map((b) => overNumberOf(b)))).sort(
+    (a, b) => b - a,
+  );
+  const activeOverFilter =
+    selectedOver === 'all' || availableOvers.includes(Number(selectedOver)) ? selectedOver : 'all';
+
+  const filtered = orderedAll.filter((ball) => {
+    if (!matchesCommentaryFilter(ball, filter)) return false;
+    if (activeOverFilter !== 'all' && overNumberOf(ball) !== Number(activeOverFilter)) return false;
+    if (highlightSet && !highlightSet.has(ball.seq)) return false;
+    return true;
+  });
+
+  const authByOver = new Map((overByOver ?? []).map((o) => [o.over, o]));
+
   const groups: Array<{
     overNo: number;
+    innings: number | undefined;
     balls: RecentBall[];
     runs: number;
     wickets: number;
+    isAuthoritative: boolean;
     endScore?: string;
   }> = [];
 
-  for (const ball of ordered) {
+  for (const ball of filtered) {
     const overNo = overNumberOf(ball);
     const last = groups[groups.length - 1];
-    if (last && last.overNo === overNo) {
+    if (last && last.overNo === overNo && last.innings === ball.innings) {
       last.balls.push(ball);
-      last.runs += ball.totalRuns ?? 0;
-      last.wickets += ball.wicket ? 1 : 0;
+      if (!last.isAuthoritative) {
+        last.runs += ball.totalRuns ?? 0;
+        last.wickets += ball.wicket ? 1 : 0;
+      }
     } else {
+      const sameInnings =
+        activeInnings === undefined || ball.innings === undefined || ball.innings === activeInnings;
+      const auth = sameInnings ? authByOver.get(overNo) : undefined;
       groups.push({
         overNo,
+        innings: ball.innings,
         balls: [ball],
-        runs: ball.totalRuns ?? 0,
-        wickets: ball.wicket ? 1 : 0,
+        runs: auth ? auth.runs : (ball.totalRuns ?? 0),
+        wickets: auth ? auth.wickets : ball.wicket ? 1 : 0,
+        isAuthoritative: Boolean(auth),
         endScore: ball.scoreAfterText,
       });
     }
   }
 
   const backToLive = () => {
+    setFilter('all');
+    setSelectedOver('all');
+    onClearHighlight?.();
     if (scrollerRef.current) scrollerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     else topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     setScrolledAway(false);
   };
 
+  const isFiltered = filter !== 'all' || activeOverFilter !== 'all' || highlightSet !== null;
+
   return (
     <section aria-label="Ball-by-ball commentary" className="ed-card relative overflow-hidden">
-      <div
-        ref={topRef}
-        className="flex items-center justify-between gap-2 border-b border-line px-4 py-3"
-      >
-        <div>
-          <h2 className="text-sm font-bold tracking-tight text-ink">Live Commentary</h2>
-          <p className="text-xs text-muted">Grounded in each committed delivery</p>
+      <div ref={topRef} className="space-y-2.5 border-b border-line px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold tracking-tight text-ink">Live Commentary</h2>
+            <p className="text-xs text-muted">Ball-by-ball updates</p>
+          </div>
+          {(scrolledAway || isFiltered) && (
+            <button
+              type="button"
+              onClick={backToLive}
+              className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-ink shadow-sm hover:brightness-105"
+            >
+              <IconChevronUp className="h-3.5 w-3.5" />
+              Back to live
+            </button>
+          )}
         </div>
-        {scrolledAway && (
-          <button
-            type="button"
-            onClick={backToLive}
-            className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-ink shadow-sm hover:brightness-105"
-          >
-            <IconChevronUp className="h-3.5 w-3.5" />
-            Back to live
-          </button>
+
+        {/* Filters + Over selector */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="Filter commentary" className="flex flex-wrap gap-1.5">
+            {FILTERS.map((f) => {
+              const active = filter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setFilter(f.id)}
+                  className={`min-h-7 rounded-full border px-2.5 text-[11px] font-bold transition ${
+                    active
+                      ? 'border-accent bg-accent text-accent-ink'
+                      : 'border-line bg-surface-2 text-ink-2 hover:border-line-strong hover:text-ink'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {availableOvers.length > 1 && (
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted">
+              <span>Over</span>
+              <select
+                value={activeOverFilter}
+                onChange={(e) => setSelectedOver(e.target.value)}
+                aria-label="Filter commentary by over"
+                className="rounded-lg border border-line-strong bg-surface px-2 py-1 text-xs font-bold text-ink"
+              >
+                <option value="all">Recent</option>
+                {availableOvers.map((ov) => (
+                  <option key={ov} value={String(ov)}>
+                    Over {ov}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+
+        {highlightSet && (
+          <p className="rounded-lg bg-accent-soft px-2.5 py-1.5 text-xs font-medium text-accent">
+            Showing missed deliveries recovered during reconnect.
+          </p>
         )}
       </div>
 
-      {ordered.length === 0 ? (
+      {orderedAll.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-muted">
           Commentary will appear once the first ball is bowled.
         </p>
+      ) : filtered.length === 0 ? (
+        <div className="px-4 py-8 text-center text-xs text-muted">
+          <p className="font-semibold text-ink">No matching events in the recent delivery window</p>
+          <p className="mt-1">
+            Only the latest {recent.length} deliveries are loaded here; earlier overs may contain
+            this event.
+          </p>
+        </div>
       ) : (
         <div
           ref={scrollerRef}
@@ -97,18 +218,20 @@ export function CommentaryFeed({
         >
           <div className="divide-y divide-line">
             {groups.map((group) => (
-              <div key={group.overNo}>
-                {/* Over summary separator */}
+              <div key={`${group.innings ?? 'x'}-${group.overNo}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-2 px-4 py-2 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-display text-sm font-extrabold tracking-wide text-ink uppercase">
                       Over {group.overNo}
                     </span>
                     <span className="text-ink-2 tabular-nums">
-                      {group.runs} run{group.runs === 1 ? '' : 's'}
-                      {group.wickets > 0
-                        ? ` · ${group.wickets} wicket${group.wickets === 1 ? '' : 's'}`
-                        : ''}
+                      {isFiltered || !group.isAuthoritative
+                        ? `${group.balls.length} ball${group.balls.length === 1 ? '' : 's'} shown`
+                        : `${group.runs} run${group.runs === 1 ? '' : 's'}${
+                            group.wickets > 0
+                              ? ` · ${group.wickets} wicket${group.wickets === 1 ? '' : 's'}`
+                              : ''
+                          }`}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -219,6 +342,11 @@ export function CommentaryFeed({
               </div>
             ))}
           </div>
+          {isFiltered && (
+            <p className="border-t border-line bg-surface-2 px-4 py-2 text-[11px] text-muted">
+              Filtering within the latest {recent.length} deliveries loaded in the match centre.
+            </p>
+          )}
         </div>
       )}
     </section>
