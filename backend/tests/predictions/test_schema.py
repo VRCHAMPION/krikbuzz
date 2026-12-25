@@ -98,7 +98,7 @@ async def test_upgrade_from_0003_backfills_gate_and_preserves_data(
 
     await run_alembic(command.upgrade, url, "head")
     names, version = await tables_and_version(url)
-    assert version == "0006_commentary_metadata"
+    assert version == "0007_ai_usage_accounting"
     assert names >= PRED_TABLES
 
     engine = create_async_engine(url, poolclass=NullPool)
@@ -137,7 +137,7 @@ async def test_upgrade_from_0003_backfills_gate_and_preserves_data(
 
     await run_alembic(command.upgrade, url, "head")
     names, version = await tables_and_version(url)
-    assert version == "0006_commentary_metadata"
+    assert version == "0007_ai_usage_accounting"
     assert names >= PRED_TABLES
 
 

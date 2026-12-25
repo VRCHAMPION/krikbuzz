@@ -15,7 +15,7 @@ from tests.conftest import assert_test_database, run_alembic
 
 pytestmark = pytest.mark.db
 
-HEAD = "0006_commentary_metadata"
+HEAD = "0007_ai_usage_accounting"
 
 
 async def tables_and_version(url: str) -> tuple[set[str], str | None]:
