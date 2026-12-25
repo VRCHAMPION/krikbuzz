@@ -475,8 +475,11 @@ function AskMatchPanelInner({
                         </span>
                       )}
                       {response.mode === 'template' && response.usedFallback && (
-                        <span className="rounded-full border border-line-strong bg-surface px-2 py-0.5 text-[10px] font-bold text-ink-2 uppercase">
-                          Fallback data mode
+                        <span
+                          title="Answer computed directly from stored deliveries without an external AI phrasing call."
+                          className="rounded-full border border-line-strong bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink-2"
+                        >
+                          Calculated from match data
                         </span>
                       )}
                       {isStale && (

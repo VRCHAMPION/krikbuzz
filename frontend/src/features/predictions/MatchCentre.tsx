@@ -1,5 +1,14 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { Bell, Share2, WifiOff } from 'lucide-react';
+import { useHeaderActions } from '@/app/HeaderActionsContext';
 import {
   IconAsk,
   IconChat,
@@ -15,6 +24,7 @@ import { FanChatPanel, type FanChatBridge } from '@/features/chat/FanChatPanel';
 import {
   CatchMeUpDialog,
   ChaseAndPhasesCard,
+  HistoricalMatchView,
   IntelligenceHighlights,
   MatchRecapCard,
   useMatchIntelligence,
@@ -24,7 +34,7 @@ import { CommentaryFeed } from '@/features/live/CommentaryFeed';
 import { CurrentPlayers } from '@/features/live/CurrentPlayers';
 import { DeliveryTimeline } from '@/features/live/DeliveryTimeline';
 import { FullScorecard } from '@/features/live/FullScorecard';
-import { HeroScoreboard } from '@/features/live/HeroScoreboard';
+import { HeroScoreboard, type LiveEventFlash } from '@/features/live/HeroScoreboard';
 import { CurrentPartnershipCard, MatchLeadersCard } from '@/features/live/MatchSidebarWidgets';
 import {
   NotificationSettingsDialog,
@@ -49,6 +59,7 @@ const MatchAnalytics = lazy(() =>
 
 type DesktopTab = 'overview' | 'commentary' | 'scorecard' | 'stats' | 'predict' | 'chat' | 'ask';
 type MobileTab = 'live' | 'scorecard' | 'predict' | 'chat' | 'ask';
+type MobileLiveSub = 'pulse' | 'commentary' | 'stats';
 
 const MINI_DOT: Record<Connection, string> = {
   connecting: 'bg-hero-muted',
@@ -93,16 +104,21 @@ function AnalyticsFallback() {
 }
 
 /**
- * Krikbuzz Live Match Centre — Modern Sports Editorial + Dark Broadcast Hero.
- * ONE shared live WebSocket powers scoreboard, catch-up summary, players, timeline, commentary,
- * scorecard, analytics charts, predictions, leaderboard, fan chat, and grounded Ask the Match.
+ * Krikbuzz Live Match Centre — Broadcast × Precision Editorial.
+ * One shared WebSocket powers live scoreboard, event choreography, catch-up summary, players,
+ * timeline, commentary, scorecard, analytics charts, predictions, rankings, chat, and Ask the Match.
  */
 export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   useClearPrivatePredictionCache(matchId);
+  const { setActions } = useHeaderActions();
   const { user, token } = useAuth();
   const cycleRef = useRef<number | null>(null);
   const chatBridgeRef = useRef<FanChatBridge | null>(null);
   const heroWrapRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const lastFlashedSeqRef = useRef(0);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const feedback = useSettlementFeedback(matchId, cycleRef);
   const notifications = useNotifications({
     matchId,
@@ -113,7 +129,14 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   const initialTab = (() => {
     if (typeof window === 'undefined') return 'overview' as DesktopTab;
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t === 'scorecard' || t === 'ask' || t === 'predict' || t === 'chat' || t === 'stats') {
+    if (
+      t === 'scorecard' ||
+      t === 'ask' ||
+      t === 'predict' ||
+      t === 'chat' ||
+      t === 'stats' ||
+      t === 'commentary'
+    ) {
       return t;
     }
     return 'overview' as DesktopTab;
@@ -128,12 +151,22 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
       ? initialTab
       : 'live',
   );
+  const [mobileLiveSub, setMobileLiveSub] = useState<MobileLiveSub>(
+    initialTab === 'commentary' ? 'commentary' : initialTab === 'stats' ? 'stats' : 'pulse',
+  );
   const [showMiniBar, setShowMiniBar] = useState(false);
   const [missedHighlight, setMissedHighlight] = useState<number[] | undefined>(undefined);
   const [summaryEvent, setSummaryEvent] = useState<InningsSummaryEvent | null>(null);
+  const [latestEvent, setLatestEvent] = useState<LiveEventFlash | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [offlineClearedMsg, setOfflineClearedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
 
   const onOverSettled = useCallback(
     (event: Parameters<typeof feedback.handleOverSettled>[0]) => {
@@ -161,6 +194,40 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
         battingTeamName: nextView.battingTeam.name,
         isReplay,
       });
+      if (isReplay || ball.seq <= lastFlashedSeqRef.current) return;
+      lastFlashedSeqRef.current = ball.seq;
+
+      let flash: LiveEventFlash | null = null;
+      if (ball.wicket) {
+        flash = {
+          seq: ball.seq,
+          kind: 'wicket',
+          title: 'Wicket',
+          detail: ball.wicket.playerOut?.name ?? undefined,
+        };
+      } else if (ball.boundary === 6) {
+        flash = {
+          seq: ball.seq,
+          kind: 'six',
+          title: 'Six!',
+          detail: ball.batter?.name ?? undefined,
+        };
+      } else if (ball.boundary === 4) {
+        flash = {
+          seq: ball.seq,
+          kind: 'four',
+          title: 'Four',
+          detail: ball.batter?.name ?? undefined,
+        };
+      }
+
+      if (flash) {
+        setLatestEvent(flash);
+        if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = setTimeout(() => {
+          setLatestEvent((curr) => (curr?.seq === flash.seq ? null : curr));
+        }, 3200);
+      }
     },
     [notifications],
   );
@@ -183,6 +250,37 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
     onReconnected,
   });
   const intel = useMatchIntelligence(matchId, view, summaryEvent);
+  const canShare = Boolean(view);
+
+  // Mount Alerts & Share directly into the global sticky header (removes awkward floating toolbar).
+  useEffect(() => {
+    setActions(
+      <div className="flex items-center gap-1 sm:gap-1.5">
+        <button
+          type="button"
+          onClick={() => setNotifOpen(true)}
+          aria-label="Match alerts and offline settings"
+          title="Match alerts"
+          className="inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface-2 text-xs font-bold text-ink-2 transition hover:border-line-strong hover:text-ink sm:h-9 sm:w-auto sm:px-2.5"
+        >
+          <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden md:inline">Alerts</span>
+        </button>
+        <button
+          type="button"
+          disabled={!canShare}
+          onClick={() => setShareOpen(true)}
+          aria-label="Share scorecard"
+          title="Share scorecard"
+          className="inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface-2 text-xs font-bold text-ink-2 transition hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:w-auto sm:px-2.5"
+        >
+          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden md:inline">Share</span>
+        </button>
+      </div>,
+    );
+    return () => setActions(null);
+  }, [canShare, setActions]);
 
   const handleClearOffline = async () => {
     await clearOfflineMatchData(matchId);
@@ -207,40 +305,92 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
 
   const selectDesktopTab = (tab: DesktopTab) => {
     setDesktopTab(tab);
-    if (tab === 'overview' || tab === 'commentary' || tab === 'stats') setMobileTab('live');
-    else setMobileTab(tab);
+    if (intel.selectedCycle !== null && tab !== 'overview') {
+      intel.setSelectedCycle(null);
+    }
+    if (tab === 'overview') {
+      setMobileTab('live');
+      setMobileLiveSub('pulse');
+    } else if (tab === 'commentary') {
+      setMobileTab('live');
+      setMobileLiveSub('commentary');
+    } else if (tab === 'stats') {
+      setMobileTab('live');
+      setMobileLiveSub('stats');
+    } else {
+      setMobileTab(tab);
+    }
     if (tab === 'scorecard' || tab === 'stats') refreshSnapshot();
   };
 
   const selectMobileTab = (tab: MobileTab) => {
     setMobileTab(tab);
-    if (tab === 'live') setDesktopTab('overview');
-    else setDesktopTab(tab);
+    if (intel.selectedCycle !== null && tab !== 'live') {
+      intel.setSelectedCycle(null);
+    }
+    if (tab === 'live') {
+      setDesktopTab(
+        mobileLiveSub === 'commentary'
+          ? 'commentary'
+          : mobileLiveSub === 'stats'
+            ? 'stats'
+            : 'overview',
+      );
+    } else {
+      setDesktopTab(tab);
+    }
     if (tab === 'scorecard') refreshSnapshot();
   };
 
+  const selectMobileSub = (sub: MobileLiveSub) => {
+    setMobileLiveSub(sub);
+    setDesktopTab(sub === 'commentary' ? 'commentary' : sub === 'stats' ? 'stats' : 'overview');
+    if (sub === 'stats') refreshSnapshot();
+  };
+
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const idx = DESKTOP_TABS.findIndex((t) => t.id === desktopTab);
+    if (idx < 0) return;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % DESKTOP_TABS.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + DESKTOP_TABS.length) % DESKTOP_TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = DESKTOP_TABS.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      selectDesktopTab(DESKTOP_TABS[nextIdx]!.id);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  };
+
   const goToPredict = () => {
+    intel.setSelectedCycle(null);
     setDesktopTab('predict');
     setMobileTab('predict');
   };
 
   const viewMissedBalls = () => {
     if (catchUp) {
+      intel.setSelectedCycle(null);
       setMissedHighlight(catchUp.missedSeqs);
       setDesktopTab('commentary');
       setMobileTab('live');
+      setMobileLiveSub('commentary');
     }
   };
 
   const jumpToSeqs = (seqs: number[]) => {
+    intel.setSelectedCycle(null);
     setMissedHighlight(seqs);
     setDesktopTab('commentary');
     setMobileTab('live');
+    setMobileLiveSub('commentary');
   };
 
   const visClass = (showMobile: boolean, showDesktop: boolean) =>
     showMobile ? (showDesktop ? 'block' : 'lg:hidden') : showDesktop ? 'hidden lg:block' : 'hidden';
 
+  const isViewingHistory = intel.selectedCycle !== null;
   const isOverviewDesktop = desktopTab === 'overview';
   const isCommentaryDesktop = desktopTab === 'commentary';
   const isScorecardDesktop = desktopTab === 'scorecard';
@@ -249,17 +399,16 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   const isChatDesktop = desktopTab === 'chat';
   const isAskDesktop = desktopTab === 'ask';
 
-  const mainColSpan =
-    isOverviewDesktop || isPredictDesktop || isChatDesktop || isAskDesktop
-      ? 'lg:col-span-8'
-      : 'lg:col-span-12';
+  const showSideColumn =
+    !isViewingHistory && (isOverviewDesktop || isPredictDesktop || isChatDesktop || isAskDesktop);
+  const mainColSpan = showSideColumn ? 'lg:col-span-8' : 'lg:col-span-12';
 
-  const showSideColumn = isOverviewDesktop || isPredictDesktop || isChatDesktop || isAskDesktop;
   const activeInnCard = view?.scorecard?.innings.find((i) => i.number === view.innings);
   const activeOverByOver = activeInnCard?.overByOver;
+  const showOfflineBanner = connection === 'offline' || isOfflineSnapshot;
 
   return (
-    <div className="mx-auto max-w-[1380px] px-3 pt-3 pb-24 sm:px-5 sm:pt-4 lg:px-6 lg:pb-12">
+    <div className="mx-auto max-w-[1380px] px-3 pt-2.5 pb-24 sm:px-5 sm:pt-3.5 lg:px-6 lg:pb-12">
       {/* Sticky mobile mini-scorebar revealed once hero scrolls away */}
       {showMiniBar && view && (
         <div
@@ -286,21 +435,23 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
           view={view}
           connection={isOfflineSnapshot ? 'offline' : connection}
           error={error}
+          latestEvent={latestEvent}
+          showOfflineNote={false}
         />
       </div>
 
-      {/* Offline saved-score banner (BONUS-003.2) */}
-      {(connection === 'offline' || isOfflineSnapshot) && (
+      {/* Offline confirmation pill (single source of offline messaging on MatchCentre) */}
+      {showOfflineBanner && (
         <div
           role="status"
           aria-live="polite"
-          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/45 bg-warn/10 px-3.5 py-2.5 text-xs text-ink"
+          className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/45 bg-warn/10 px-3.5 py-2 text-xs text-ink"
         >
           <div className="flex items-center gap-2 font-semibold">
             <WifiOff className="h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
             <span>
               {view
-                ? `Offline · last updated ${offlineSavedAt ? formatSavedTime(offlineSavedAt) : 'recently'} (ball ${view.lastApplied})`
+                ? `Offline · last updated ${offlineSavedAt ? formatSavedTime(offlineSavedAt) : 'recently'} (${view.overs} ov)`
                 : "You're offline. No saved scorecard is available yet."}
             </span>
           </div>
@@ -314,37 +465,18 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
         </div>
       )}
 
-      {/* Quick match utility actions: Alerts & Share */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
-        {offlineClearedMsg && (
-          <span role="status" className="mr-auto text-xs font-semibold text-ok">
-            {offlineClearedMsg}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={() => setNotifOpen(true)}
-          aria-label="Match alerts and offline settings"
-          className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-bold text-ink-2 transition hover:border-accent hover:text-ink"
+      {offlineClearedMsg && (
+        <p
+          role="status"
+          className="mt-2 rounded-lg border border-ok/35 bg-ok/10 px-3 py-1.5 text-xs font-semibold text-ok"
         >
-          <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Alerts</span>
-        </button>
-        <button
-          type="button"
-          disabled={!view}
-          onClick={() => setShareOpen(true)}
-          aria-label="Share scorecard"
-          className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-bold text-ink-2 transition hover:border-accent hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Share</span>
-        </button>
-      </div>
+          {offlineClearedMsg}
+        </p>
+      )}
 
       {/* Deterministic "While you were away" reconnection catch-up banner */}
       {catchUp && (
-        <div className="mt-3 sm:mt-4">
+        <div className="mt-3">
           <CatchUpBanner
             summary={catchUp}
             onDismiss={dismissCatchUp}
@@ -354,17 +486,22 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
       )}
 
       {/* Unified Desktop Primary Navigation Rail */}
-      <nav aria-label="Match sections" className="mt-4 hidden border-b border-line lg:block">
-        <div role="tablist" aria-label="Match view" className="flex items-center gap-1">
-          {DESKTOP_TABS.map((t) => {
-            const active = desktopTab === t.id;
+      <nav aria-label="Match sections" className="mt-3.5 hidden border-b border-line lg:block">
+        <div role="tablist" aria-label="Match view" className="flex items-center gap-0.5">
+          {DESKTOP_TABS.map((t, idx) => {
+            const active = desktopTab === t.id && !isViewingHistory;
             return (
               <button
                 key={t.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active || (idx === 0 && isViewingHistory) ? 0 : -1}
                 onClick={() => selectDesktopTab(t.id)}
+                onKeyDown={handleTabKeyDown}
                 className={`relative inline-flex min-h-11 items-center gap-2 px-4 text-sm font-bold transition ${
                   active ? 'text-accent' : 'text-ink-2 hover:text-ink'
                 }`}
@@ -373,7 +510,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
                 <span>{t.label}</span>
                 {active && (
                   <span
-                    className="absolute inset-x-2 bottom-0 h-[3px] rounded-t-full bg-accent"
+                    className="absolute inset-x-2 bottom-0 h-[3px] rounded-t-full bg-accent transition-all duration-200"
                     aria-hidden="true"
                   />
                 )}
@@ -383,122 +520,264 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
         </div>
       </nav>
 
-      {/* Main Responsive Content Grid */}
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:mt-5 lg:grid-cols-12 lg:items-start lg:gap-5">
-        {/* PRIMARY CONTENT (always visible; individual panels control responsive visibility) */}
-        <div className={`min-w-0 space-y-4 ${mainColSpan}`}>
-          {/* Match Recap & Catch Me Up */}
-          <div className={visClass(mobileTab === 'live', isOverviewDesktop || isCommentaryDesktop)}>
-            <MatchRecapCard intel={intel} />
-          </div>
+      {/* Mobile Live Sub-Navigation Pills (keeps Overview, Commentary, and Stats one tap away) */}
+      {mobileTab === 'live' && !isViewingHistory && (
+        <div
+          role="tablist"
+          aria-label="Live views"
+          className="mt-3 flex gap-1 rounded-xl border border-line bg-surface p-1 shadow-xs lg:hidden"
+        >
+          {(
+            [
+              ['pulse', 'Overview'],
+              ['commentary', 'Commentary'],
+              ['stats', 'Stats'],
+            ] as const
+          ).map(([id, label]) => {
+            const active = mobileLiveSub === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => selectMobileSub(id)}
+                className={`min-h-8 flex-1 rounded-lg text-xs font-bold transition ${
+                  active ? 'bg-hero text-lime shadow-xs' : 'text-ink-2 hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-          {/* Current Players */}
-          <div className={visClass(mobileTab === 'live', isOverviewDesktop || isCommentaryDesktop)}>
-            {view && <CurrentPlayers view={view} />}
-          </div>
+      {/* Main Responsive Content Grid */}
+      <div className="mt-3.5 grid grid-cols-1 gap-4 lg:mt-4 lg:grid-cols-12 lg:items-start lg:gap-5">
+        <div className={`min-w-0 space-y-4 ${mainColSpan}`}>
+          {/* Isolated Archived Match View (never mixes Cycle 1 summaries above Cycle 2 players/charts!) */}
+          {isViewingHistory && (
+            <HistoricalMatchView intel={intel} liveCycle={view?.cycle ?? null} />
+          )}
+
+          {/* Current Players (Overview + Commentary only when NOT viewing history) */}
+          {!isViewingHistory && (
+            <div
+              className={visClass(
+                mobileTab === 'live' && mobileLiveSub === 'pulse',
+                isOverviewDesktop || isCommentaryDesktop,
+              )}
+            >
+              {view && <CurrentPlayers view={view} />}
+            </div>
+          )}
 
           {/* Auto-following Over-by-over Delivery Timeline */}
-          <div className={visClass(mobileTab === 'live', isOverviewDesktop || isCommentaryDesktop)}>
-            <DeliveryTimeline
-              recent={view?.recent ?? []}
-              overByOver={activeOverByOver}
-              activeInnings={view?.innings}
-            />
-          </div>
+          {!isViewingHistory && (
+            <div
+              className={visClass(
+                mobileTab === 'live' && mobileLiveSub !== 'stats',
+                isOverviewDesktop || isCommentaryDesktop,
+              )}
+            >
+              <DeliveryTimeline
+                recent={view?.recent ?? []}
+                overByOver={activeOverByOver}
+                activeInnings={view?.innings}
+              />
+            </div>
+          )}
 
-          {/* Filtered Commentary Feed */}
-          <div className={visClass(mobileTab === 'live', isOverviewDesktop || isCommentaryDesktop)}>
-            <CommentaryFeed
-              recent={view?.recent ?? []}
-              overByOver={activeOverByOver}
-              activeInnings={view?.innings}
-              compact={isCommentaryDesktop}
-              highlightSeqs={missedHighlight}
-              onClearHighlight={() => setMissedHighlight(undefined)}
-            />
-          </div>
+          {/* Mobile Recap Card positioned high on Overview */}
+          {!isViewingHistory && (
+            <div className={visClass(mobileTab === 'live' && mobileLiveSub === 'pulse', false)}>
+              <MatchRecapCard
+                intel={intel}
+                liveOvers={view?.overs}
+                liveSeq={view?.lastApplied}
+                compact
+              />
+            </div>
+          )}
+
+          {/* Overview: concise 5-ball Commentary preview (no 680px scroll wall!) */}
+          {!isViewingHistory && (
+            <div
+              className={visClass(
+                mobileTab === 'live' && mobileLiveSub === 'pulse',
+                isOverviewDesktop,
+              )}
+            >
+              <CommentaryFeed
+                recent={view?.recent ?? []}
+                overByOver={activeOverByOver}
+                activeInnings={view?.innings}
+                previewCount={5}
+                onViewAll={() => selectDesktopTab('commentary')}
+              />
+            </div>
+          )}
+
+          {/* Full Commentary tab with filters, over selector & missed-ball highlighting */}
+          {!isViewingHistory && (
+            <div
+              className={visClass(
+                mobileTab === 'live' && mobileLiveSub === 'commentary',
+                isCommentaryDesktop,
+              )}
+            >
+              <CommentaryFeed
+                recent={view?.recent ?? []}
+                overByOver={activeOverByOver}
+                activeInnings={view?.innings}
+                compact
+                highlightSeqs={missedHighlight}
+                onClearHighlight={() => setMissedHighlight(undefined)}
+              />
+            </div>
+          )}
+
+          {/* Overview: compact top-4 Highlights preview */}
+          {!isViewingHistory && (
+            <div
+              className={visClass(
+                mobileTab === 'live' && mobileLiveSub === 'pulse',
+                isOverviewDesktop,
+              )}
+            >
+              <IntelligenceHighlights
+                data={intel.data}
+                onSelectSeq={jumpToSeqs}
+                previewLimit={4}
+                onViewAll={() => selectDesktopTab('stats')}
+              />
+            </div>
+          )}
 
           {/* Full Scorecard */}
-          <div className={visClass(mobileTab === 'scorecard', isScorecardDesktop)}>
-            <FullScorecard view={view} />
-          </div>
+          {!isViewingHistory && (
+            <div className={visClass(mobileTab === 'scorecard', isScorecardDesktop)}>
+              <FullScorecard view={view} />
+            </div>
+          )}
 
-          {/* Interactive Cricket Analytics (single lazy-loaded instance) */}
-          <div className={visClass(mobileTab === 'live', isStatsDesktop || isOverviewDesktop)}>
-            <ChaseAndPhasesCard data={intel.data} />
-            <div className="mt-4">
-              <IntelligenceHighlights data={intel.data} onSelectSeq={jumpToSeqs} />
+          {/* Full Stats & Intelligence tab (keeps Recharts lazy-loaded & Overview tight!) */}
+          {!isViewingHistory && (
+            <div
+              className={visClass(
+                mobileTab === 'live' && mobileLiveSub === 'stats',
+                isStatsDesktop,
+              )}
+            >
+              <div className="space-y-4">
+                <ChaseAndPhasesCard data={intel.data} />
+                <IntelligenceHighlights data={intel.data} onSelectSeq={jumpToSeqs} />
+                <Suspense fallback={<AnalyticsFallback />}>
+                  <MatchAnalytics view={view} showPhaseBreakdown={false} />
+                </Suspense>
+              </div>
             </div>
-            <div className="mt-4">
-              <Suspense fallback={<AnalyticsFallback />}>
-                <MatchAnalytics view={view} compact={isOverviewDesktop} />
-              </Suspense>
-            </div>
-          </div>
+          )}
 
           {/* Predictions & History */}
-          <div className={visClass(mobileTab === 'predict', isPredictDesktop)}>
-            <PredictionPanel
-              matchId={matchId}
-              view={view}
-              connection={connection}
-              onRefreshSnapshot={refreshSnapshot}
-              notice={feedback.notice}
-              onDismissNotice={feedback.dismissNotice}
-            />
-          </div>
+          {!isViewingHistory && (
+            <>
+              <div className={visClass(mobileTab === 'predict', isPredictDesktop)}>
+                <PredictionPanel
+                  matchId={matchId}
+                  view={view}
+                  connection={connection}
+                  onRefreshSnapshot={refreshSnapshot}
+                  notice={feedback.notice}
+                  onDismissNotice={feedback.dismissNotice}
+                />
+              </div>
+              <div className={visClass(mobileTab === 'predict', isPredictDesktop)}>
+                <PredictionHistoryPanel matchId={matchId} />
+              </div>
+            </>
+          )}
 
-          <div className={visClass(mobileTab === 'predict', isPredictDesktop)}>
-            <PredictionHistoryPanel matchId={matchId} />
-          </div>
-
-          {/* Fan Chat — always mounted */}
-          <div className={visClass(mobileTab === 'chat', isChatDesktop)}>
+          {/* Fan Chat — always mounted so WS bridge never drops messages */}
+          <div
+            className={visClass(
+              !isViewingHistory && mobileTab === 'chat',
+              !isViewingHistory && isChatDesktop,
+            )}
+          >
             <FanChatPanel matchId={matchId} connection={connection} bridgeRef={chatBridgeRef} />
           </div>
 
-          {/* Ask the Match — always mounted */}
-          <div className={visClass(mobileTab === 'ask', isAskDesktop)}>
+          {/* Ask the Match — always mounted to retain session question history */}
+          <div
+            className={visClass(
+              !isViewingHistory && mobileTab === 'ask',
+              !isViewingHistory && isAskDesktop,
+            )}
+          >
             <AskMatchPanel matchId={matchId} view={view} offline={connection === 'offline'} />
           </div>
         </div>
 
-        {/* CONTEXTUAL RIGHT RAIL — purposeful live match intelligence (no redundant nav card) */}
+        {/* STICKY CONTEXTUAL RIGHT RAIL — zero dead void on desktop */}
         {showSideColumn && (
-          <aside aria-label="Match companion panels" className="min-w-0 space-y-4 lg:col-span-4">
-            {/* Desktop Overview: compact next-over prompt + Partnership + Match Leaders */}
+          <aside
+            aria-label="Match companion panels"
+            className="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:col-span-4"
+          >
+            {/* Desktop Overview right rail: Recap + Next Over CTA + Partnership + Leaders + Top 5 */}
+            {isOverviewDesktop && (
+              <div className="hidden lg:block">
+                <MatchRecapCard
+                  intel={intel}
+                  liveOvers={view?.overs}
+                  liveSeq={view?.lastApplied}
+                  compact
+                />
+              </div>
+            )}
+
+            {isOverviewDesktop &&
+              view &&
+              view.predictionWindow?.nextOpenOver !== null &&
+              view.predictionWindow?.nextOpenOver !== undefined && (
+                <div className="hidden items-center justify-between gap-3 rounded-2xl border border-predict/35 bg-predict-bg/55 p-4 shadow-xs lg:flex">
+                  <div>
+                    <p className="text-[11px] font-bold tracking-wider text-predict uppercase">
+                      Next over open · +10 exact
+                    </p>
+                    <p className="mt-0.5 text-sm font-bold text-ink">
+                      Predict Over {view.predictionWindow.nextOpenOver} runs
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={goToPredict}
+                    className="shrink-0 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-accent-ink transition hover:brightness-105"
+                  >
+                    Predict
+                  </button>
+                </div>
+              )}
+
             {isOverviewDesktop && view && (
               <div className="hidden space-y-4 lg:block">
-                {view.predictionWindow?.nextOpenOver !== null &&
-                  view.predictionWindow?.nextOpenOver !== undefined && (
-                    <div className="ed-card flex items-center justify-between gap-3 border-predict/35 bg-predict-bg/45 p-4">
-                      <div>
-                        <p className="text-[11px] font-bold tracking-wider text-predict uppercase">
-                          Next over open
-                        </p>
-                        <p className="mt-0.5 text-sm font-bold text-ink">
-                          Predict Over {view.predictionWindow.nextOpenOver} runs
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={goToPredict}
-                        className="shrink-0 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-accent-ink transition hover:brightness-105"
-                      >
-                        Predict
-                      </button>
-                    </div>
-                  )}
                 <CurrentPartnershipCard view={view} />
                 <MatchLeadersCard view={view} />
               </div>
             )}
 
-            {/* Single shared Leaderboard instance */}
+            {/* Shared Leaderboard instance: compact Top-5 preview on Overview, full on Predictions */}
             <div
               className={visClass(mobileTab === 'predict', isOverviewDesktop || isPredictDesktop)}
             >
-              <LeaderboardPanel matchId={matchId} onPredictClick={goToPredict} />
+              <LeaderboardPanel
+                matchId={matchId}
+                onPredictClick={isOverviewDesktop ? goToPredict : undefined}
+                previewLimit={isOverviewDesktop ? 5 : undefined}
+                onViewAll={isOverviewDesktop ? goToPredict : undefined}
+              />
             </div>
 
             {/* Companion match pulse summary on Chat & Ask tabs */}

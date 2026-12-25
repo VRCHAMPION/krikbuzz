@@ -7,6 +7,8 @@ import { useLeaderboard } from './usePredictions';
 interface LeaderboardPanelProps {
   matchId?: string;
   onPredictClick?: () => void;
+  previewLimit?: number;
+  onViewAll?: () => void;
 }
 
 function initials(name: string): string {
@@ -18,15 +20,22 @@ function initials(name: string): string {
     .join('');
 }
 
-export function LeaderboardPanel({ matchId = 'demo', onPredictClick }: LeaderboardPanelProps) {
+export function LeaderboardPanel({
+  matchId = 'demo',
+  onPredictClick,
+  previewLimit,
+  onViewAll,
+}: LeaderboardPanelProps) {
   const [scope, setScope] = useState<LeaderboardScope>('cycle');
   const { user } = useAuth();
   const query = useLeaderboard(matchId, scope, 50);
 
-  const entries = query.data?.leaderboard ?? [];
+  const allEntries = query.data?.leaderboard ?? [];
+  const isPreview = typeof previewLimit === 'number' && previewLimit > 0;
+  const entries = isPreview ? allEntries.slice(0, previewLimit) : allEntries;
   const me = query.data?.me ?? null;
   const meInList = me !== null && entries.some((e) => e.userId === me.userId);
-  const podium = entries.length >= 2 ? entries.slice(0, 3) : [];
+  const podium = !isPreview && entries.length >= 2 ? entries.slice(0, 3) : [];
   const hasTiesInPodium = podium.length >= 2 && podium[0]!.rank === podium[1]!.rank;
 
   return (
@@ -78,14 +87,15 @@ export function LeaderboardPanel({ matchId = 'demo', onPredictClick }: Leaderboa
       )}
 
       {!query.isLoading && !query.isError && entries.length === 0 && (
-        <div className="flex flex-col items-center px-3 py-6 text-center">
-          <TrophyIllustration className="h-14 w-14" />
-          <p className="mt-2.5 text-sm font-bold text-ink">No rankings yet</p>
-          <p className="mt-1 max-w-xs text-xs text-muted">
-            No settled predictions {scope === 'cycle' ? 'in this match yet' : 'yet'}. Predict the
-            next over to appear on the leaderboard.
+        <div className="flex flex-col items-center px-3 py-4 text-center">
+          <TrophyIllustration className="h-11 w-11" />
+          <p className="mt-2 text-sm font-bold text-ink">No rankings yet</p>
+          <p className="mt-0.5 max-w-xs text-xs text-muted">
+            {scope === 'cycle'
+              ? 'Rankings update automatically once an over prediction settles.'
+              : 'No settled predictions recorded yet.'}
           </p>
-          {onPredictClick && (
+          {onPredictClick && !isPreview && (
             <button
               type="button"
               onClick={onPredictClick}
@@ -209,6 +219,15 @@ export function LeaderboardPanel({ matchId = 'demo', onPredictClick }: Leaderboa
           Your rank: <strong>#{me.rank}</strong> · {me.points} pts · {me.exact}/{me.settled} exact (
           {me.accuracy}%)
         </p>
+      )}
+      {isPreview && onViewAll && allEntries.length > entries.length && (
+        <button
+          type="button"
+          onClick={onViewAll}
+          className="mt-3 w-full rounded-lg border border-line-strong bg-surface-2 py-1.5 text-xs font-bold text-accent hover:border-accent"
+        >
+          View all {allEntries.length} ranked fans
+        </button>
       )}
     </section>
   );

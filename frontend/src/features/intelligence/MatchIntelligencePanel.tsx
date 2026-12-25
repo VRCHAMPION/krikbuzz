@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Radio, Sparkles, Square, Trophy, Volume2, X } from 'lucide-react';
+import {
+  Archive,
+  ArrowLeft,
+  ChevronRight,
+  Radio,
+  RefreshCw,
+  Sparkles,
+  Square,
+  Trophy,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { useSpeechSynthesis } from '@/features/voice/speechSynthesis';
 import {
   fetchCatchUpReport,
@@ -72,10 +83,80 @@ const CATCH_UP_RANGES: ReadonlyArray<{ id: CatchUpRange; label: string }> = [
   { id: 'innings', label: 'Innings recap' },
 ];
 
-/**
- * Shared match intelligence controller: fetches recap, highlights, turning points, chase,
- * momentum phases, and previous completed match summaries without polling per ball.
- */
+function formatFreshness(
+  data: MatchIntelligenceResponse | null,
+  liveOvers?: string,
+  liveSeq?: number,
+): string {
+  if (!data) return '';
+  if (data.cycleStatus !== 'live') return `Final · Match ${data.cycle}`;
+  if (liveSeq !== undefined && liveSeq === data.asOfSeq && liveOvers) {
+    return `Through ${liveOvers} ov`;
+  }
+  const totalLegal = data.phases.reduce((acc, p) => acc + Math.max(0, p.legalBalls), 0);
+  if (totalLegal > 0) {
+    return `Through ${Math.floor(totalLegal / 6)}.${totalLegal % 6} ov`;
+  }
+  const ovMatch = (data.recap?.headline ?? '').match(/\((\d+\.\d)\)/);
+  if (ovMatch?.[1]) {
+    return `Through ${ovMatch[1]} ov`;
+  }
+  return `Ball ${data.asOfSeq}`;
+}
+
+function normalizeForDedup(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9/]+/g, ' ')
+    .trim();
+}
+
+function scoreSignature(text: string): string | null {
+  const m = text.match(/\b\d+\/\d+\b/);
+  return m ? m[0] : null;
+}
+
+function dedupeSentences(raw: string): string {
+  const parts = raw
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const part of parts) {
+    const key = normalizeForDedup(part);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    kept.push(part);
+  }
+  return kept.join(' ');
+}
+
+/** Filters redundant recap lines so the score isn't repeated verbatim across title, body, and bullet 1. */
+function deduplicateRecap(
+  headline: string,
+  summary: string | null | undefined,
+  highlights: Array<{ factKey: string; text: string }>,
+) {
+  const hlNorm = normalizeForDedup(headline);
+  const hlScore = scoreSignature(headline);
+  const cleanedSummary = summary ? dedupeSentences(summary) : '';
+  const sumNorm = cleanedSummary ? normalizeForDedup(cleanedSummary) : '';
+  const showSummary = Boolean(
+    cleanedSummary &&
+    sumNorm !== hlNorm &&
+    !(hlScore && sumNorm.includes(hlScore) && cleanedSummary.length < headline.length + 34),
+  );
+  const filteredHighlights = highlights.filter((h, idx) => {
+    if (h.factKey === 'innings_score' && hlScore && h.text.includes(hlScore)) return false;
+    if (idx === 0 && hlScore && h.text.includes(hlScore) && h.text.length < 48) return false;
+    const norm = normalizeForDedup(h.text);
+    if (norm === hlNorm) return false;
+    if (showSummary && (norm === sumNorm || sumNorm.includes(norm))) return false;
+    return true;
+  });
+  return { showSummary, cleanedSummary, filteredHighlights };
+}
 export function useMatchIntelligence(
   matchId: string,
   view: LiveView | null,
@@ -165,7 +246,7 @@ export function useMatchIntelligence(
     [lang, matchId, selectedCycle],
   );
 
-  // Refresh when cycle changes, language changes, completed summary arrives, or every ~6 balls.
+  // Refresh when cycle changes, language changes, completed summary arrives, or every ~3 balls.
   const viewCycle = view?.cycle ?? null;
   const viewSeq = view?.lastApplied ?? 0;
   useEffect(() => {
@@ -175,7 +256,7 @@ export function useMatchIntelligence(
       prev === null ||
       prev.lang !== lang ||
       (viewCycle !== null && prev.cycle !== viewCycle) ||
-      (viewCycle !== null && viewSeq - prev.seq >= 6);
+      (viewCycle !== null && viewSeq - prev.seq >= 3);
     if (!shouldFetch) return;
     let active = true;
     queueMicrotask(() => {
@@ -294,26 +375,45 @@ export function useMatchIntelligence(
   };
 }
 
-export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchIntelligence> }) {
+export function MatchRecapCard({
+  intel,
+  liveOvers,
+  liveSeq,
+  compact = false,
+  hideBackLink = false,
+}: {
+  intel: ReturnType<typeof useMatchIntelligence>;
+  liveOvers?: string;
+  liveSeq?: number;
+  compact?: boolean;
+  hideBackLink?: boolean;
+}) {
   const { data, loading, error, lang, changeLang, selectedCycle, setSelectedCycle, openCatchUp } =
     intel;
   const tts = useSpeechSynthesis(`recap-${data?.cycle ?? 'live'}`);
   const recap = data?.recap;
   const prevDone = data?.previousCompleted;
   const sourceLabel =
-    recap?.source === 'ai' ? 'AI-phrased · Grounded' : 'Match data · Deterministic';
+    recap?.source === 'ai' ? 'AI-phrased · Grounded' : 'Calculated from match data';
   const voiceLang = lang === 'hi' ? 'hi-IN' : 'en-IN';
+  const freshness = formatFreshness(data, liveOvers, liveSeq);
+  const isLagging = Boolean(
+    selectedCycle === null && data && liveSeq !== undefined && liveSeq - data.asOfSeq >= 2,
+  );
+  const dedup = recap
+    ? deduplicateRecap(recap.headline ?? '', recap.summary ?? null, recap.highlights)
+    : { showSummary: false, cleanedSummary: '', filteredHighlights: [] };
 
   return (
     <section aria-label="Match recap and intelligence" className="ed-card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
-          <h2 className="text-sm font-bold tracking-tight text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2/85 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Sparkles className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+          <h2 className="truncate text-sm font-bold tracking-tight text-ink">
             {selectedCycle !== null ? `Match ${selectedCycle} Summary` : 'Match Recap'}
           </h2>
-          {recap && (
-            <span className="rounded-md border border-line-strong bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink-2">
+          {recap && !compact && (
+            <span className="hidden rounded-full border border-line-strong bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink-2 sm:inline-flex">
               {sourceLabel}
             </span>
           )}
@@ -341,7 +441,7 @@ export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchInt
           <button
             type="button"
             onClick={() => openCatchUp()}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-bold text-accent-ink transition hover:brightness-105"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-bold text-accent-ink transition hover:brightness-105"
           >
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
             Catch Me Up
@@ -349,7 +449,7 @@ export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchInt
         </div>
       </div>
 
-      <div className="space-y-3 p-4">
+      <div className="space-y-2.5 p-4">
         {loading && !recap && <p className="text-xs text-muted">Loading match recap…</p>}
         {error && !recap && (
           <div className="flex items-center justify-between gap-2 text-xs text-ink-2">
@@ -365,42 +465,43 @@ export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchInt
         )}
         {recap && (
           <>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="font-display text-lg font-extrabold tracking-tight text-ink">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <p className="font-display text-xl font-extrabold leading-tight tracking-tight text-ink">
                 {recap.headline}
               </p>
-              <div className="flex items-center gap-2">
-                {tts.supported && (
-                  <button
-                    type="button"
-                    aria-pressed={tts.speakingId === 'recap'}
-                    onClick={() =>
-                      tts.speak('recap', `${recap.headline}. ${recap.summary ?? ''}`, voiceLang)
-                    }
-                    className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent"
-                  >
-                    {tts.speakingId === 'recap' ? (
-                      <>
-                        <Square className="h-2.5 w-2.5" aria-hidden="true" />
-                        Stop
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="h-3 w-3" aria-hidden="true" />
-                        Listen
-                      </>
-                    )}
-                  </button>
-                )}
-                <span className="text-[11px] text-muted tabular-nums">
-                  As of ball #{data?.asOfSeq ?? recap.sourceSeq}
-                </span>
-              </div>
+              {tts.supported && (
+                <button
+                  type="button"
+                  aria-pressed={tts.speakingId === 'recap'}
+                  onClick={() =>
+                    tts.speak('recap', `${recap.headline}. ${recap.summary ?? ''}`, voiceLang)
+                  }
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line-strong bg-surface-2 px-2 py-1 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent"
+                >
+                  {tts.speakingId === 'recap' ? (
+                    <>
+                      <Square className="h-2.5 w-2.5" aria-hidden="true" />
+                      Stop
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-3 w-3" aria-hidden="true" />
+                      Listen
+                    </>
+                  )}
+                </button>
+              )}
             </div>
-            {recap.summary && <p className="text-sm leading-relaxed text-ink-2">{recap.summary}</p>}
-            {recap.highlights.length > 0 && (
-              <ul className="space-y-1.5 border-t border-line pt-2.5 text-xs text-ink-2">
-                {recap.highlights.map((h) => (
+
+            {dedup.showSummary && dedup.cleanedSummary && (
+              <p className="text-xs leading-relaxed text-ink-2 sm:text-sm">
+                {dedup.cleanedSummary}
+              </p>
+            )}
+
+            {dedup.filteredHighlights.length > 0 && (
+              <ul className="space-y-1.5 border-t border-line/80 pt-2.5 text-xs text-ink-2">
+                {dedup.filteredHighlights.slice(0, compact ? 3 : 5).map((h) => (
                   <li key={h.factKey} className="flex items-start gap-2">
                     <span
                       className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
@@ -411,11 +512,28 @@ export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchInt
                 ))}
               </ul>
             )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-muted">
+              <span className="tabular-nums">
+                {freshness}
+                {compact ? ` · ${sourceLabel}` : ''}
+              </span>
+              {isLagging && (
+                <button
+                  type="button"
+                  onClick={intel.reload}
+                  className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  Update recap
+                </button>
+              )}
+            </div>
           </>
         )}
 
-        {/* Previous completed match switcher (survives automatic cycle transition!) */}
-        {(prevDone || selectedCycle !== null) && (
+        {/* Previous completed match switcher (opens isolated archived view!) */}
+        {((selectedCycle === null && prevDone) || (selectedCycle !== null && !hideBackLink)) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs">
             {selectedCycle !== null ? (
               <button
@@ -428,7 +546,7 @@ export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchInt
             ) : (
               prevDone && (
                 <div className="flex min-w-0 items-center gap-2 text-ink-2">
-                  <Trophy className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+                  <Trophy className="h-3.5 w-3.5 shrink-0 text-predict" aria-hidden="true" />
                   <span className="truncate">
                     Prev: Match {prevDone.cycle} — {prevDone.resultText ?? prevDone.headline}
                   </span>
@@ -454,27 +572,36 @@ export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchInt
 export function IntelligenceHighlights({
   data,
   onSelectSeq,
+  previewLimit,
+  onViewAll,
 }: {
   data: MatchIntelligenceResponse | null;
   onSelectSeq: (seqs: number[]) => void;
+  previewLimit?: number;
+  onViewAll?: () => void;
 }) {
   const [filter, setFilter] = useState<string>('all');
   const [tab, setTab] = useState<'highlights' | 'turning'>('highlights');
   if (!data) return null;
 
+  const isPreview = typeof previewLimit === 'number' && previewLimit > 0;
   const filtered: HighlightEventView[] =
     filter === 'all' ? data.highlights : data.highlights.filter((h) => h.kind === filter);
+  const shown = filtered
+    .slice()
+    .reverse()
+    .slice(0, isPreview ? previewLimit : 12);
 
   return (
     <section aria-label="Highlights and turning points" className="ed-card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2 px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2/85 px-4 py-2.5">
         <div role="tablist" aria-label="Key moments view" className="flex gap-1">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'highlights'}
             onClick={() => setTab('highlights')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
               tab === 'highlights' ? 'bg-accent text-accent-ink' : 'text-ink-2 hover:text-ink'
             }`}
           >
@@ -485,66 +612,87 @@ export function IntelligenceHighlights({
             role="tab"
             aria-selected={tab === 'turning'}
             onClick={() => setTab('turning')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
               tab === 'turning' ? 'bg-accent text-accent-ink' : 'text-ink-2 hover:text-ink'
             }`}
           >
             Turning Points ({data.turningPoints.length})
           </button>
         </div>
-        {tab === 'highlights' && (
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Filter highlights">
-            {HIGHLIGHT_FILTERS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                aria-pressed={filter === f.id}
-                onClick={() => setFilter(f.id)}
-                className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                  filter === f.id
-                    ? 'border-accent bg-accent-soft text-accent'
-                    : 'border-line text-ink-2 hover:text-ink'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+        {isPreview && onViewAll ? (
+          <button
+            type="button"
+            onClick={onViewAll}
+            className="inline-flex items-center gap-0.5 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-xs font-bold text-accent transition hover:border-accent"
+          >
+            All stats
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        ) : (
+          tab === 'highlights' && (
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Filter highlights">
+              {HIGHLIGHT_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={filter === f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                    filter === f.id
+                      ? 'border-accent bg-accent-soft text-accent'
+                      : 'border-line text-ink-2 hover:text-ink'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )
         )}
       </div>
 
       <div className="divide-y divide-line">
         {tab === 'highlights' ? (
-          filtered.length === 0 ? (
-            <p className="p-4 text-xs text-muted">No matching highlights yet.</p>
+          shown.length === 0 ? (
+            <p className="p-4 text-xs text-muted">Key moments will appear as play progresses.</p>
           ) : (
-            filtered
-              .slice()
-              .reverse()
-              .slice(0, 12)
-              .map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => onSelectSeq(h.evidenceSeqs.length ? h.evidenceSeqs : [h.seq])}
-                  className="flex w-full items-start justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-2"
-                >
+            shown.map((h) => (
+              <button
+                key={h.id}
+                type="button"
+                onClick={() => onSelectSeq(h.evidenceSeqs.length ? h.evidenceSeqs : [h.seq])}
+                className="flex w-full items-start justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-2"
+              >
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                      h.kind === 'wicket'
+                        ? 'bg-wicket'
+                        : h.kind === 'boundary'
+                          ? 'bg-four'
+                          : h.kind === 'milestone'
+                            ? 'bg-predict'
+                            : 'bg-accent'
+                    }`}
+                  />
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-ink">{h.title}</p>
                     <p className="mt-0.5 text-xs text-ink-2">{h.description}</p>
                   </div>
-                  <span className="shrink-0 rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-bold text-muted tabular-nums">
-                    {h.label}
-                  </span>
-                </button>
-              ))
+                </div>
+                <span className="shrink-0 rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-bold text-muted tabular-nums">
+                  {h.label}
+                </span>
+              </button>
+            ))
           )
         ) : data.turningPoints.length === 0 ? (
           <p className="p-4 text-xs text-muted">
-            Turning points appear as clusters, big overs, or partnerships build.
+            Turning points appear as wicket clusters, big overs, or partnerships build.
           </p>
         ) : (
-          data.turningPoints.map((tp) => (
+          data.turningPoints.slice(0, isPreview ? previewLimit : 10).map((tp) => (
             <div key={tp.id} className="space-y-1 px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-bold text-ink">{tp.title}</p>
@@ -596,25 +744,54 @@ export function ChaseAndPhasesCard({ data }: { data: MatchIntelligenceResponse |
           Innings Phases (Innings {data.innings})
         </h3>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {phases.map((p) => (
-            <div
-              key={p.name}
-              className="rounded-xl border border-line bg-surface-2 p-3 text-xs tabular-nums"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-ink">{p.name}</span>
-                <span className="text-[10px] font-semibold text-muted uppercase">{p.status}</span>
+          {phases.map((p) => {
+            const isUpcoming =
+              p.status === 'future' ||
+              (p.status !== 'active' && p.status !== 'completed' && p.legalBalls === 0);
+            return (
+              <div
+                key={p.name}
+                className={`rounded-xl border p-3 text-xs tabular-nums ${
+                  p.status === 'active'
+                    ? 'border-accent/40 bg-accent-soft/35'
+                    : isUpcoming
+                      ? 'border-dashed border-line bg-surface-2/50'
+                      : 'border-line bg-surface-2'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-ink">{p.name}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase ${
+                      p.status === 'active'
+                        ? 'bg-accent text-accent-ink'
+                        : p.status === 'completed'
+                          ? 'bg-ok/12 text-ok'
+                          : 'bg-line text-muted'
+                    }`}
+                  >
+                    {isUpcoming ? 'Upcoming' : p.status === 'active' ? 'In play' : 'Done'}
+                  </span>
+                </div>
+                {isUpcoming ? (
+                  <p className="mt-2 text-xs font-medium text-muted">Overs {p.overRange}</p>
+                ) : (
+                  <>
+                    <p className="mt-1 font-display text-xl font-extrabold text-ink">
+                      {p.runs}/{p.wickets}{' '}
+                      <span className="font-sans text-xs font-semibold text-ink-2">
+                        ({p.overs})
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      RR {p.runRate !== null ? p.runRate.toFixed(2) : '—'} · {p.boundaries} bdry ·{' '}
+                      {p.dotBalls} dot
+                    </p>
+                  </>
+                )}
               </div>
-              <p className="mt-1 font-display text-lg font-extrabold text-accent">
-                {p.runs}/{p.wickets}{' '}
-                <span className="font-sans text-xs font-semibold text-ink-2">({p.overs})</span>
-              </p>
-              <p className="text-[11px] text-muted">
-                RR {p.runRate !== null ? p.runRate.toFixed(2) : '—'} · {p.boundaries} bdry ·{' '}
-                {p.dotBalls} dot
-              </p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -656,6 +833,53 @@ export function ChaseAndPhasesCard({ data }: { data: MatchIntelligenceResponse |
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * Fully isolated view rendered whenever the fan opens a previous completed match cycle.
+ * Prevents archived Match N summaries/phases from ever mixing above live Match M players or charts.
+ */
+export function HistoricalMatchView({
+  intel,
+  liveCycle,
+}: {
+  intel: ReturnType<typeof useMatchIntelligence>;
+  liveCycle: number | null;
+}) {
+  const { data, selectedCycle, setSelectedCycle } = intel;
+  if (selectedCycle === null) return null;
+
+  return (
+    <section aria-label={`Archived Match ${selectedCycle} summary`} className="kb-tab-in space-y-4">
+      <div className="ed-card flex flex-wrap items-center justify-between gap-3 border-warn/40 bg-warn/[0.08] px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-warn/15 text-warn">
+            <Archive className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-bold tracking-wider text-warn uppercase">
+              Archived Match · Read-only
+            </p>
+            <p className="truncate text-sm font-bold text-ink">
+              Match {selectedCycle} — Completed summary
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSelectedCycle(null)}
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-bold text-accent-ink shadow-xs transition hover:brightness-105"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          {liveCycle !== null ? `Return to live Match ${liveCycle}` : 'Back to live match'}
+        </button>
+      </div>
+
+      <MatchRecapCard intel={intel} hideBackLink />
+      <ChaseAndPhasesCard data={data} />
+      <IntelligenceHighlights data={data} onSelectSeq={() => setSelectedCycle(null)} />
     </section>
   );
 }
@@ -713,7 +937,7 @@ export function CatchMeUpDialog({
             <h2 id="catchup-title" className="text-base font-bold text-ink">
               Catch Me Up
             </h2>
-            <p className="text-[11px] text-muted">Deterministic recap from stored deliveries</p>
+            <p className="text-[11px] text-muted">Built directly from stored deliveries</p>
           </div>
           <button
             ref={closeBtnRef}
