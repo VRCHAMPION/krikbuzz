@@ -84,7 +84,7 @@ describe('AskMatchPanel', () => {
     const toggle = screen.getByRole('button', { name: 'How was this calculated?' });
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('22 runs')).toBeInTheDocument();
+    expect(screen.getAllByText('22 runs').length).toBeGreaterThanOrEqual(2);
   });
 
   it('shows chase suggestions during second innings, stale indicator, and refresh action', async () => {

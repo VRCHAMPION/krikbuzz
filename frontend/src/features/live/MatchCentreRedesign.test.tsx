@@ -151,7 +151,7 @@ describe('Phase 10A redesigned components', () => {
     expect(screen.getByText('Ruan Delport')).toBeInTheDocument();
     expect(screen.getByText('Kobus Brandt')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'MON Inn 1' }));
+    await user.click(screen.getByRole('tab', { name: /MON/ }));
     expect(screen.getByText('Aarav Khanna')).toBeInTheDocument();
     expect(screen.getByText('b Zulu')).toBeInTheDocument();
   });

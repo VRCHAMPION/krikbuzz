@@ -114,7 +114,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     expect(await screen.findByText(/Innings 1 · Over 7/)).toBeInTheDocument();
     expect(screen.getByText(/Locks when over 7 begins/)).toBeInTheDocument();
     expect(screen.getByText(/Sign in to submit your prediction/i)).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: '0–5 runs' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /0–5 runs/ })).toBeDisabled();
     expect(screen.queryByRole('heading', { name: 'My Predictions' })).not.toBeInTheDocument();
     expect(
       await screen.findByText(/No settled predictions in this match yet/i),
@@ -147,7 +147,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     };
 
     renderCentre(makeAuth(FAN_A));
-    const bucket = await screen.findByRole('radio', { name: '6–10 runs' });
+    const bucket = await screen.findByRole('radio', { name: /6–10 runs/ });
     await user.click(bucket);
     const submitBtn = screen.getByRole('button', { name: /submit prediction/i });
     await user.click(submitBtn);
@@ -189,7 +189,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     };
 
     renderCentre(makeAuth(FAN_A));
-    await user.click(await screen.findByRole('radio', { name: '11+ runs' }));
+    await user.click(await screen.findByRole('radio', { name: /11\+ runs/ }));
     await user.click(screen.getByRole('button', { name: /submit prediction/i }));
     expect(await screen.findByText(/Accepted: 0-5 runs/)).toBeInTheDocument();
 
@@ -241,7 +241,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     };
 
     renderCentre(makeAuth(FAN_A));
-    await user.click(await screen.findByRole('radio', { name: '11+ runs' }));
+    await user.click(await screen.findByRole('radio', { name: /11\+ runs/ }));
     await user.click(screen.getByRole('button', { name: /submit prediction/i }));
     expect(await screen.findByText(/Accepted: 11\+ runs/)).toBeInTheDocument();
     expect(posts).toBe(1);

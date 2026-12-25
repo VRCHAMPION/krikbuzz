@@ -66,11 +66,11 @@ describe('LiveMatchPanel', () => {
     expect(screen.getAllByText('Indus Monsoons').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Cape Strikers').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByLabelText('Score')).toHaveTextContent('MON 50/1');
-    expect(screen.getByText('(5.4 ov)')).toBeInTheDocument();
+    expect(screen.getAllByText('(5.4 ov)').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('8.82')).toBeInTheDocument();
     expect(screen.getByText(/Arjun Rao/)).toBeInTheDocument();
     expect(screen.getByText(/Ruan Smit/)).toBeInTheDocument();
-    const recent = within(screen.getByRole('list', { name: 'Recent deliveries' }));
+    const recent = within(screen.getByLabelText('Recent deliveries grouped by over'));
     expect(recent.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['1', '4']);
     expect(shown()).toBe(10);
     expect(screen.getByRole('status')).toHaveTextContent('Connecting');
@@ -95,7 +95,7 @@ describe('LiveMatchPanel', () => {
     send(ball(12, { totalRuns: 6, runsOffBat: 6, boundary: 6 }));
     expect(screen.getByLabelText('Score')).toHaveTextContent('MON 54/1');
     expect(shown()).toBe(12);
-    const recent = within(screen.getByRole('list', { name: 'Recent deliveries' }));
+    const recent = within(screen.getByLabelText('Recent deliveries grouped by over'));
     expect(recent.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       '1',
       '4',
@@ -114,7 +114,7 @@ describe('LiveMatchPanel', () => {
     expect(screen.getByLabelText('Score')).toHaveTextContent('MON 52/1');
     expect(shown()).toBe(11);
     expect(
-      within(screen.getByRole('list', { name: 'Recent deliveries' })).getAllByRole('listitem'),
+      within(screen.getByLabelText('Recent deliveries grouped by over')).getAllByRole('listitem'),
     ).toHaveLength(3);
   });
 
@@ -130,9 +130,9 @@ describe('LiveMatchPanel', () => {
       }),
     );
     expect(screen.getByLabelText('Score')).toHaveTextContent('MON 50/2');
-    expect(screen.getByText('Cape Strikers won by 5 wickets')).toBeInTheDocument();
+    expect(screen.getAllByText('Cape Strikers won by 5 wickets').length).toBeGreaterThanOrEqual(1);
     expect(
-      within(screen.getByRole('list', { name: 'Recent deliveries' })).getByText('W'),
+      within(screen.getByLabelText('Recent deliveries grouped by over')).getByText('W'),
     ).toBeInTheDocument();
   });
 
@@ -218,8 +218,8 @@ describe('LiveMatchPanel', () => {
       innings: 1,
       ballSeq: null,
     });
-    expect(await screen.findByText('Match #5')).toBeInTheDocument();
-    expect(screen.getByText('Thames Royals')).toBeInTheDocument();
+    expect(await screen.findByText('Match 5')).toBeInTheDocument();
+    expect(screen.getAllByText('Thames Royals').length).toBeGreaterThanOrEqual(1);
     expect(snapshotRequests).toBe(2);
   });
 
@@ -239,10 +239,10 @@ describe('LiveMatchPanel', () => {
     ];
     await openLive();
     send(ball(11, { cycle: 5, scoreAfter: { runs: 1, wickets: 0, legalBalls: 1, overs: '0.1' } }));
-    expect(await screen.findByText(/Thames Royals/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Thames Royals/)).length).toBeGreaterThanOrEqual(1);
     expect(shown()).toBe(11);
     expect(
-      within(screen.getByRole('list', { name: 'Recent deliveries' })).getAllByRole('listitem'),
+      within(screen.getByLabelText('Recent deliveries grouped by over')).getAllByRole('listitem'),
     ).toHaveLength(2); // the old cycle's deliveries are gone
   });
 
@@ -323,7 +323,7 @@ describe('LiveMatchPanel', () => {
       await Promise.resolve();
     });
     expect(shown()).toBe(11);
-    expect(screen.getByText('Match #5')).toBeInTheDocument();
+    expect(screen.getByText('Match 5')).toBeInTheDocument();
 
     // The cycle-5 snapshot then resolves and supplies authoritative team metadata.
     await act(async () => {
@@ -337,8 +337,8 @@ describe('LiveMatchPanel', () => {
       );
       await Promise.resolve();
     });
-    expect(await screen.findByText('Match #5')).toBeInTheDocument();
-    expect(screen.getByText('Thames Royals')).toBeInTheDocument();
+    expect(await screen.findByText('Match 5')).toBeInTheDocument();
+    expect(screen.getAllByText('Thames Royals').length).toBeGreaterThanOrEqual(1);
     expect(shown()).toBe(11);
   });
 
@@ -374,7 +374,7 @@ describe('LiveMatchPanel', () => {
       ballSeq: 10,
       result: null,
     });
-    expect(await screen.findByText('Match #5')).toBeInTheDocument();
+    expect(await screen.findByText('Match 5')).toBeInTheDocument();
     expect(screen.getByLabelText('Score')).toHaveTextContent('THA 0/0');
     expect(shown()).toBe(10);
   });

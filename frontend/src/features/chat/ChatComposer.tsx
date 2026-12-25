@@ -87,13 +87,13 @@ export function ChatComposer({
 
   if (!isAuthenticated) {
     return (
-      <div className="border-t border-line bg-night/40 px-3 py-3">
+      <div className="border-t border-line bg-surface px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-muted">Sign in to join the conversation.</p>
+          <p className="text-xs font-medium text-ink-2">Sign in to join the conversation.</p>
           <button
             type="button"
             onClick={focusSignIn}
-            className="min-h-9 rounded-md border border-accent/60 bg-accent/10 px-3 text-xs font-semibold text-accent hover:bg-accent/20"
+            className="min-h-9 rounded-lg bg-accent px-3.5 text-xs font-bold text-accent-ink transition hover:brightness-105"
           >
             Sign in
           </button>
@@ -104,10 +104,10 @@ export function ChatComposer({
 
   const noticeClass =
     notice?.tone === 'bad'
-      ? 'border-bad/50 bg-bad/10 text-bad'
+      ? 'border-bad/40 bg-bad/10 text-bad'
       : notice?.tone === 'warn'
-        ? 'border-warn/50 bg-warn/10 text-warn'
-        : 'border-line bg-night/60 text-muted';
+        ? 'border-warn/40 bg-warn/10 text-warn'
+        : 'border-line bg-surface-2 text-ink-2';
 
   const statusText =
     notice?.code === 'RATE_LIMITED' && rateLimited
@@ -115,7 +115,7 @@ export function ChatComposer({
       : notice?.text;
 
   return (
-    <div className="border-t border-line bg-night/40 p-3">
+    <div className="border-t border-line bg-surface p-3.5">
       {statusText && (
         <div
           role={notice?.tone === 'bad' ? 'alert' : 'status'}
@@ -155,12 +155,12 @@ export function ChatComposer({
             setDraftState({ owner: ownerKey, text: e.target.value });
             if (notice && notice.code !== 'RATE_LIMITED') onDismissNotice();
           }}
-          className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-night px-3 text-sm text-ink placeholder:text-muted/80 disabled:opacity-60"
+          className="min-h-10 min-w-0 flex-1 rounded-xl border border-line-strong bg-bg px-3.5 text-sm text-ink placeholder:text-muted focus:border-accent disabled:opacity-60"
         />
         <button
           type="submit"
           disabled={!canSend}
-          className="min-h-11 shrink-0 rounded-lg bg-accent px-4 text-sm font-bold text-accent-ink transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-10 shrink-0 rounded-xl bg-accent px-4 text-sm font-bold text-accent-ink transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
         >
           {sending ? 'Sending…' : rateLimited ? `Wait ${cooldownSeconds}s` : 'Send'}
         </button>
