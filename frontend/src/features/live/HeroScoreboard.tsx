@@ -11,6 +11,13 @@ const CONN_META: Record<Connection, { text: string; dot: string; tone: string; p
   offline: { text: 'Offline', dot: 'bg-[#FF6B76]', tone: 'text-[#FF6B76]', pulse: false },
 };
 
+export interface LiveEventFlash {
+  seq: number;
+  kind: 'four' | 'six' | 'wicket';
+  title: string;
+  detail?: string;
+}
+
 export interface PhaseInfo {
   label: string;
   phaseBalls: number;
@@ -90,23 +97,52 @@ function miniBubbleClass(ball: RecentBall): string {
   if (ball.boundaryKind === 4 || ball.text === '4')
     return 'bg-[#246BFD] text-white border-[#246BFD]';
   if (ball.extraType === 'wide' || ball.extraType === 'no_ball' || /wd|nb/i.test(ball.text)) {
-    return 'bg-[#F59E0B]/20 text-[#FDE68A] border-[#F59E0B]/60';
+    return 'bg-[#F59E0B]/22 text-[#FDE68A] border-[#F59E0B]/60';
   }
   if (ball.text === '•') return 'bg-white/10 text-hero-muted border-white/15';
   return 'bg-white/18 text-white border-white/25';
 }
 
+const FLASH_STYLES: Record<
+  LiveEventFlash['kind'],
+  { sweep: string; pill: string; heroClass?: string }
+> = {
+  four: {
+    sweep: 'linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.7), transparent)',
+    pill: 'border-[#38BDF8]/60 bg-[#1452E0]/90 text-white',
+  },
+  six: {
+    sweep:
+      'linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.8), rgba(200, 245, 59, 0.8), transparent)',
+    pill: 'border-lime/70 bg-[#5B21B6]/95 text-lime',
+  },
+  wicket: {
+    sweep: 'linear-gradient(90deg, transparent, rgba(255, 107, 118, 0.85), transparent)',
+    pill: 'border-[#FF8A93]/70 bg-[#C81E36]/95 text-white',
+    heroClass: 'kb-wicket-flash',
+  },
+};
+
 export interface HeroScoreboardProps {
   view: LiveView | null;
   connection: Connection;
   error: string | null;
+  latestEvent?: LiveEventFlash | null;
+  showOfflineNote?: boolean;
 }
 
 /**
  * Broadcast-grade dark stadium hero scoreboard.
- * Separates Powerplay/Phase progress from total Innings progress (or Chase target progress).
+ * Separates Powerplay/Phase progress from total Innings progress (or Chase target progress),
+ * with subtle non-blocking boundary/wicket accent sweeps when live balls arrive.
  */
-export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps) {
+export function HeroScoreboard({
+  view,
+  connection,
+  error,
+  latestEvent = null,
+  showOfflineNote = true,
+}: HeroScoreboardProps) {
   const conn = CONN_META[connection];
   const batPalette = view ? getTeamPalette(view.battingTeam.id) : null;
   const opponentTeam = view
@@ -131,21 +167,38 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
     ? view.recent.filter((b) => (b.innings ?? view.innings) === view.innings).slice(-6)
     : [];
 
+  const flashMeta = latestEvent ? FLASH_STYLES[latestEvent.kind] : null;
+
   return (
     <section
       aria-labelledby="live-title"
-      className="ed-hero relative overflow-hidden text-hero-ink"
+      className={`ed-hero relative overflow-hidden text-hero-ink ${flashMeta?.heroClass ?? ''}`}
     >
       <StadiumBackdrop
         leftGlow={batPalette?.heroGlow ?? 'rgba(56, 189, 248, 0.22)'}
         rightGlow={oppPalette?.heroGlow ?? 'rgba(196, 181, 253, 0.22)'}
       />
 
+      {/* Non-blocking boundary/wicket light sweep */}
+      {latestEvent && flashMeta && (
+        <div
+          key={`sweep-${latestEvent.seq}`}
+          aria-hidden="true"
+          className="kb-sweep-bar pointer-events-none absolute inset-x-0 bottom-0 h-[3px]"
+          style={{ background: flashMeta.sweep }}
+        />
+      )}
+
       {/* Top meta strip — single clear simulation disclosure */}
-      <div className="relative flex items-center justify-between gap-2 border-b border-white/10 bg-black/18 px-3.5 py-2 text-[11px] sm:px-6">
+      <div className="relative flex items-center justify-between gap-2 border-b border-white/10 bg-black/22 px-3.5 py-2 text-[11px] sm:px-6">
         <div className="flex min-w-0 items-center gap-1.5 font-semibold tracking-wider text-hero-muted uppercase">
           <h1 id="live-title" className="truncate text-[11px] font-bold tracking-wider uppercase">
-            T20 · {view ? (view.innings === 1 ? '1st Innings' : '2nd Innings') : 'Live Match'}
+            <span className="hidden min-[380px]:inline">
+              T20 · {view ? (view.innings === 1 ? '1st Innings' : '2nd Innings') : 'Live Match'}
+            </span>
+            <span className="min-[380px]:hidden">
+              T20 · {view ? `Inn ${view.innings}` : 'Live'}
+            </span>
           </h1>
           {view && (
             <>
@@ -155,25 +208,41 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
               <span className="shrink-0">Match {view.cycle}</span>
             </>
           )}
-          <span className="ml-1 shrink-0 rounded border border-white/20 bg-white/8 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-hero-ink uppercase">
+          <span className="ml-1 hidden shrink-0 rounded border border-white/20 bg-white/8 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-hero-ink uppercase sm:inline-flex">
             Simulated
           </span>
         </div>
 
-        <p
-          role="status"
-          className={`inline-flex shrink-0 items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase ${conn.tone}`}
-        >
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 rounded-full ${conn.dot} ${conn.pulse ? 'kb-live-dot' : ''}`}
-          />
-          {conn.text}
-        </p>
+        <div className="flex shrink-0 items-center gap-2">
+          {latestEvent && flashMeta && (
+            <span
+              key={`pill-${latestEvent.seq}`}
+              aria-live="polite"
+              className={`kb-event-pill inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider uppercase shadow-md ${flashMeta.pill}`}
+            >
+              <span>{latestEvent.title}</span>
+              {latestEvent.detail && (
+                <span className="hidden max-w-36 truncate font-semibold normal-case sm:inline">
+                  · {latestEvent.detail}
+                </span>
+              )}
+            </span>
+          )}
+          <p
+            role="status"
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase ${conn.tone}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${conn.dot} ${conn.pulse ? 'kb-live-dot' : ''}`}
+            />
+            {conn.text}
+          </p>
+        </div>
       </div>
 
       {/* Main scoreboard body */}
-      <div className="relative px-3.5 py-3.5 sm:px-6 sm:py-5">
+      <div className="relative px-3.5 py-3 sm:px-6 sm:py-5">
         {!view && !error && (
           <div className="py-5">
             <div className="h-7 w-44 animate-pulse rounded bg-white/12" />
@@ -195,12 +264,12 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
           <>
             {/* DESKTOP: Balanced 3-zone broadcast composition */}
             <div className="hidden lg:grid lg:grid-cols-12 lg:items-center lg:gap-6">
-              {/* LEFT: Batting team + big score */}
+              {/* LEFT: Batting team + big display score */}
               <div className="flex items-center gap-4 lg:col-span-4">
                 <TeamCrest
                   teamId={view.battingTeam.id}
                   code={view.battingTeam.code}
-                  size={66}
+                  size={70}
                   className="drop-shadow-lg"
                 />
                 <div className="min-w-0">
@@ -210,8 +279,8 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                     </span>
                     {!view.result && (
                       <span
-                        className="rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase"
-                        style={{ backgroundColor: 'rgba(200,245,59,0.16)', color: '#C8F53B' }}
+                        className="rounded-full border border-lime/35 px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase"
+                        style={{ backgroundColor: 'rgba(200,245,59,0.14)', color: '#C8F53B' }}
                       >
                         Batting
                       </span>
@@ -219,16 +288,16 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                   </div>
                   <div
                     key={`${view.cycle}-${view.runs}-${view.wickets}-${view.overs}`}
-                    className="kb-score-tick mt-0.5 flex items-baseline gap-2.5"
+                    className="kb-score-tick mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 xl:flex-nowrap"
                   >
                     <p
                       aria-label="Score"
-                      className="font-display text-[68px] font-extrabold leading-[0.95] tracking-tight text-white tabular-nums"
+                      className="font-display text-[58px] font-extrabold leading-[0.92] tracking-tight text-white tabular-nums xl:text-[74px]"
                     >
                       <span className="sr-only">{view.battingTeam.code} </span>
                       {view.runs}/{view.wickets}
                     </p>
-                    <span className="text-base font-semibold text-hero-muted tabular-nums">
+                    <span className="whitespace-nowrap text-sm font-semibold text-hero-muted tabular-nums xl:text-base">
                       ({view.overs} ov)
                     </span>
                   </div>
@@ -273,7 +342,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                 </div>
 
                 {heroBalls.length > 0 && (
-                  <div className="mt-2.5 flex flex-col items-center gap-1">
+                  <div className="mt-3 flex flex-col items-center gap-1.5">
                     <span className="text-[10px] font-semibold tracking-wider text-hero-muted uppercase">
                       Last {heroBalls.length} deliver{heroBalls.length === 1 ? 'y' : 'ies'}
                     </span>
@@ -296,7 +365,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
               {opponentTeam && (
                 <div className="flex items-center justify-end gap-4 text-right lg:col-span-4">
                   <div className="min-w-0">
-                    <p className="truncate text-lg font-bold tracking-tight text-white/90">
+                    <p className="truncate text-lg font-bold tracking-tight text-white/92">
                       {opponentTeam.name}
                     </p>
                     {prevInn ? (
@@ -304,7 +373,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                         <span className="text-sm font-medium text-hero-muted tabular-nums">
                           ({prevInn.overs} ov)
                         </span>
-                        <span className="font-display text-[44px] font-bold leading-none text-white/90 tabular-nums">
+                        <span className="font-display text-[46px] font-bold leading-none text-white/92 tabular-nums">
                           {prevInn.runs}/{prevInn.wickets}
                         </span>
                       </div>
@@ -317,24 +386,27 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                   <TeamCrest
                     teamId={opponentTeam.id}
                     code={opponentTeam.code}
-                    size={56}
+                    size={60}
                     className="opacity-95 drop-shadow-md"
                   />
                 </div>
               )}
             </div>
 
-            {/* MOBILE & TABLET: Compact broadcast layout */}
+            {/* MOBILE & TABLET: Tight broadcast layout */}
             <div className="lg:hidden">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <TeamCrest teamId={view.battingTeam.id} code={view.battingTeam.code} size={46} />
+                  <TeamCrest teamId={view.battingTeam.id} code={view.battingTeam.code} size={44} />
                   <div className="min-w-0">
                     <p className="truncate text-[15px] font-bold leading-tight text-white">
                       {view.battingTeam.name}
                     </p>
-                    <p className="text-[11px] font-semibold tracking-wider text-lime uppercase">
-                      {view.result ? 'Completed' : 'Batting'}
+                    <p className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-lime uppercase">
+                      <span>{view.result ? 'Completed' : 'Batting'}</span>
+                      <span className="rounded border border-white/20 bg-white/8 px-1 py-px text-[9px] font-semibold text-hero-muted sm:hidden">
+                        Simulated
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -342,45 +414,47 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                   key={`m-${view.cycle}-${view.runs}-${view.wickets}-${view.overs}`}
                   className="kb-score-tick shrink-0 text-right"
                 >
-                  <p className="font-display text-[46px] font-extrabold leading-[0.9] tracking-tight text-white tabular-nums">
+                  <p className="font-display text-[36px] font-extrabold leading-[0.9] tracking-tight text-white tabular-nums min-[380px]:text-[46px]">
                     {view.runs}/{view.wickets}
                   </p>
-                  <p className="mt-0.5 text-xs font-medium text-hero-muted tabular-nums">
+                  <p className="mt-0.5 whitespace-nowrap text-[11px] font-medium text-hero-muted tabular-nums">
                     ({view.overs} ov)
                   </p>
                 </div>
               </div>
 
               {opponentTeam && (
-                <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-white/10 pt-2.5">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <TeamCrest teamId={opponentTeam.id} code={opponentTeam.code} size={30} />
-                    <p className="truncate text-sm font-semibold text-white/85">
+                <div className="mt-2 flex items-center justify-between gap-3 border-t border-white/10 pt-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <TeamCrest teamId={opponentTeam.id} code={opponentTeam.code} size={26} />
+                    <p className="truncate text-xs font-semibold text-white/85">
                       {opponentTeam.name}
                     </p>
                   </div>
                   {prevInn ? (
-                    <p className="shrink-0 font-display text-2xl font-bold leading-none text-white/85 tabular-nums">
+                    <p className="shrink-0 font-display text-xl font-bold leading-none text-white/85 tabular-nums">
                       {prevInn.runs}/{prevInn.wickets}{' '}
                       <span className="font-sans text-[11px] font-normal text-hero-muted">
                         ({prevInn.overs})
                       </span>
                     </p>
                   ) : (
-                    <span className="shrink-0 text-xs font-medium text-hero-muted">Yet to bat</span>
+                    <span className="shrink-0 text-[11px] font-medium text-hero-muted">
+                      Yet to bat
+                    </span>
                   )}
                 </div>
               )}
 
               {/* Compact progress bar with accurate phase wording */}
-              <div className="mt-2.5">
-                <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+              <div className="mt-2">
+                <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
                   <p
                     className={`truncate font-semibold ${view.result ? 'text-lime' : 'text-white'}`}
                   >
                     {situationLine(view)}
                   </p>
-                  <span className="shrink-0 text-[11px] text-hero-muted tabular-nums">
+                  <span className="shrink-0 text-[10px] font-medium text-hero-muted tabular-nums">
                     {isChase
                       ? `${chasePct}%`
                       : `${phase.label} ${phase.phaseBalls}/${phase.phaseTotal}`}
@@ -399,7 +473,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
             </div>
 
             {/* Bottom contextual cricket metrics strip */}
-            <dl className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-white/10 pt-2.5 text-xs tabular-nums sm:mt-4 sm:gap-x-7 sm:pt-3">
+            <dl className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-2 text-[11px] tabular-nums sm:mt-4 sm:gap-x-7 sm:pt-3 sm:text-xs">
               <div className="flex items-baseline gap-1.5">
                 <dt className="font-semibold tracking-wider text-hero-muted uppercase">CRR</dt>
                 <dd className="text-sm font-bold text-white">{view.runRate?.toFixed(2) ?? '–'}</dd>
@@ -412,12 +486,16 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                     </dt>
                     <dd className="text-sm font-bold text-white">{view.target}</dd>
                   </div>
-                  <div className="flex items-baseline gap-1.5">
-                    <dt className="font-semibold tracking-wider text-hero-muted uppercase">RRR</dt>
-                    <dd className="text-sm font-bold text-lime">
-                      {view.requiredRunRate?.toFixed(2) ?? '–'}
-                    </dd>
-                  </div>
+                  {!view.result && (
+                    <div className="flex items-baseline gap-1.5">
+                      <dt className="font-semibold tracking-wider text-hero-muted uppercase">
+                        RRR
+                      </dt>
+                      <dd className="text-sm font-bold text-lime">
+                        {view.requiredRunRate?.toFixed(2) ?? '–'}
+                      </dd>
+                    </div>
+                  )}
                 </>
               )}
               {view.partnership && (
@@ -435,7 +513,7 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                 </div>
               )}
               {currentOverSummary && (
-                <div className="flex items-baseline gap-1.5 sm:ml-auto">
+                <div className="ml-auto flex items-baseline gap-1.5">
                   <dt className="font-semibold tracking-wider text-hero-muted uppercase">
                     Over {currentOverSummary.over}
                   </dt>
@@ -446,10 +524,11 @@ export function HeroScoreboard({ view, connection, error }: HeroScoreboardProps)
                 </div>
               )}
             </dl>
+
             <span className="sr-only" data-testid="latest-seq">
               {view.lastApplied}
             </span>
-            {connection === 'offline' && (
+            {showOfflineNote && connection === 'offline' && (
               <p className="mt-2 text-xs font-medium text-[#FDE68A]">
                 Showing last received score while offline.
               </p>
