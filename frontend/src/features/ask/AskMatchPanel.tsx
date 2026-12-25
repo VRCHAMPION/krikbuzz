@@ -1,11 +1,23 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Award, Clock, Target, TrendingUp, Users } from 'lucide-react';
+import {
+  Award,
+  Clock,
+  Mic,
+  MicOff,
+  Square,
+  Target,
+  TrendingUp,
+  Users,
+  Volume2,
+} from 'lucide-react';
 import { AnalystEmblem } from '@/components/Illustrations';
 import { IconChevron, IconChevronUp } from '@/components/Icons';
 import { askMatch, type AskResponse } from '@/lib/api/ask';
 import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/useAuth';
 import type { LiveView } from '@/lib/live/liveState';
+import { useSpeechSynthesis } from '@/features/voice/speechSynthesis';
+import { useVoiceInput, type VoiceLang } from '@/features/voice/useVoiceInput';
 
 const MAX_QUESTION_POINTS = 500;
 const MAX_HISTORY = 20;
@@ -73,14 +85,21 @@ function suggestionIcon(q: string) {
 export interface AskMatchPanelProps {
   matchId?: string;
   view: LiveView | null;
+  offline?: boolean;
 }
 
 /** Grounded Ask the Match analyst experience with structured answer highlights & evidence. */
-export function AskMatchPanel({ matchId = 'demo', view }: AskMatchPanelProps) {
+export function AskMatchPanel({ matchId = 'demo', view, offline = false }: AskMatchPanelProps) {
   const { user, token } = useAuth();
   const userKey = user?.id ?? 'anonymous';
   return (
-    <AskMatchPanelInner key={`${matchId}:${userKey}`} matchId={matchId} token={token} view={view} />
+    <AskMatchPanelInner
+      key={`${matchId}:${userKey}`}
+      matchId={matchId}
+      token={token}
+      view={view}
+      offline={offline}
+    />
   );
 }
 
@@ -88,10 +107,12 @@ function AskMatchPanelInner({
   matchId,
   token,
   view,
+  offline,
 }: {
   matchId: string;
   token: string | null;
   view: LiveView | null;
+  offline: boolean;
 }) {
   const inputId = useId();
   const titleId = useId();
@@ -108,6 +129,12 @@ function AskMatchPanelInner({
   const requestEpochRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const idCounterRef = useRef(0);
+
+  const voice = useVoiceInput({
+    matchId,
+    onTranscript: (text) => setQuestion(text),
+  });
+  const tts = useSpeechSynthesis(matchId);
 
   useEffect(() => {
     return () => {
@@ -130,7 +157,13 @@ function AskMatchPanelInner({
 
   async function submitQuestion(rawText: string, { clearInput }: { clearInput: boolean }) {
     const clean = rawText.trim();
-    if (!clean || countCodePoints(clean) > MAX_QUESTION_POINTS || pending || cooldownSeconds > 0) {
+    if (
+      offline ||
+      !clean ||
+      countCodePoints(clean) > MAX_QUESTION_POINTS ||
+      pending ||
+      cooldownSeconds > 0
+    ) {
       return;
     }
     const epoch = requestEpochRef.current + 1;
@@ -232,7 +265,7 @@ function AskMatchPanelInner({
             <button
               key={s}
               type="button"
-              disabled={pending || cooldownSeconds > 0}
+              disabled={offline || pending || cooldownSeconds > 0}
               onClick={() => void submitQuestion(s, { clearInput: false })}
               className="flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2.5 text-left text-xs font-semibold text-ink transition hover:border-accent hover:bg-accent-soft/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -242,45 +275,120 @@ function AskMatchPanelInner({
           ))}
         </div>
 
+        {offline && (
+          <p role="status" className="text-xs font-medium text-warn">
+            Reconnect to ask a question. Your typed question is preserved.
+          </p>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-2">
           <label htmlFor={inputId} className="sr-only">
             Ask a question about the current match
           </label>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              id={inputId}
-              type="text"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onCompositionStart={() => {
-                composingRef.current = true;
-              }}
-              onCompositionEnd={() => {
-                composingRef.current = false;
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && composingRef.current) {
-                  e.preventDefault();
+            <div className="flex min-w-0 flex-1 gap-1.5">
+              <input
+                id={inputId}
+                type="text"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                onCompositionStart={() => {
+                  composingRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  composingRef.current = false;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && composingRef.current) {
+                    e.preventDefault();
+                  }
+                }}
+                placeholder="Ask in English, Hindi, or Hinglish…"
+                autoComplete="off"
+                className="min-h-10 min-w-0 flex-1 rounded-xl border border-line-strong bg-bg px-3.5 text-sm text-ink placeholder:text-muted focus:border-accent"
+              />
+              <button
+                type="button"
+                aria-label={
+                  !voice.supported
+                    ? 'Voice input is not supported in this browser'
+                    : voice.listening
+                      ? 'Stop listening'
+                      : 'Ask by voice'
                 }
-              }}
-              placeholder="Ask in English, Hindi, or Hinglish…"
-              autoComplete="off"
-              className="min-h-10 min-w-0 flex-1 rounded-xl border border-line-strong bg-bg px-3.5 text-sm text-ink placeholder:text-muted focus:border-accent"
-            />
+                title={
+                  !voice.supported
+                    ? 'Voice input is not supported in this browser'
+                    : 'Ask a question using your voice (stops after 15 s)'
+                }
+                aria-pressed={voice.listening}
+                disabled={offline || !voice.supported || voice.permissionDenied}
+                onClick={voice.start}
+                className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                  voice.listening
+                    ? 'border-bad bg-bad text-white'
+                    : 'border-line-strong bg-surface-2 text-ink hover:border-accent hover:text-accent'
+                }`}
+              >
+                {voice.listening ? (
+                  <Square className="h-4 w-4" aria-hidden="true" />
+                ) : voice.supported ? (
+                  <Mic className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <MicOff className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
             <button
               type="submit"
-              disabled={pending || !trimmed || tooLong || cooldownSeconds > 0}
+              disabled={offline || pending || !trimmed || tooLong || cooldownSeconds > 0}
               className="min-h-10 rounded-xl bg-hero px-4 text-sm font-bold text-lime transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {pending ? 'Checking…' : cooldownSeconds > 0 ? `Wait ${cooldownSeconds}s` : 'Ask'}
             </button>
           </div>
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-            <span>English, Hindi &amp; Hinglish</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>English, Hindi &amp; Hinglish</span>
+              {voice.supported && (
+                <label className="inline-flex items-center gap-1">
+                  <span className="sr-only">Voice recognition language</span>
+                  <select
+                    value={voice.lang}
+                    onChange={(e) => voice.setLang(e.target.value as VoiceLang)}
+                    aria-label="Voice recognition language"
+                    className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink-2"
+                  >
+                    <option value="en-IN">Voice: en-IN</option>
+                    <option value="hi-IN">Voice: hi-IN</option>
+                  </select>
+                </label>
+              )}
+            </div>
             <span className={tooLong ? 'font-bold text-bad' : undefined}>
               {codePoints}/{MAX_QUESTION_POINTS}
             </span>
           </div>
+          {voice.supported ? (
+            <p className="text-[11px] text-muted">
+              Review your transcript before sending. Some browsers process speech on remote servers;
+              no audio is stored by Krikbuzz.
+            </p>
+          ) : (
+            <p className="text-[11px] text-muted">
+              Voice input is not supported in this browser; text input works normally.
+            </p>
+          )}
+          {voice.listening && (
+            <p role="status" aria-live="polite" className="text-xs font-semibold text-bad">
+              Listening ({voice.lang})… speak your question or press stop (15 s max).
+            </p>
+          )}
+          {voice.error && (
+            <p role="alert" className="text-xs font-medium text-bad">
+              {voice.error}
+            </p>
+          )}
         </form>
 
         {error && (
@@ -385,6 +493,26 @@ function AskMatchPanelInner({
                     )}
 
                     <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      {tts.supported && (
+                        <button
+                          type="button"
+                          onClick={() => tts.speak(entry.id, response.answer, voice.lang)}
+                          aria-pressed={tts.speakingId === entry.id}
+                          className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent"
+                        >
+                          {tts.speakingId === entry.id ? (
+                            <>
+                              <Square className="h-3 w-3" aria-hidden="true" />
+                              Stop
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              Listen
+                            </>
+                          )}
+                        </button>
+                      )}
                       {response.evidence.length > 0 && (
                         <button
                           type="button"

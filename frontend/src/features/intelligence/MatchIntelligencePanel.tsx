@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Radio, Sparkles, Trophy, X } from 'lucide-react';
+import { Radio, Sparkles, Square, Trophy, Volume2, X } from 'lucide-react';
+import { useSpeechSynthesis } from '@/features/voice/speechSynthesis';
 import {
   fetchCatchUpReport,
   fetchMatchIntelligence,
@@ -10,6 +11,7 @@ import {
   type SummaryLanguage,
 } from '@/lib/api/intelligence';
 import type { LiveView } from '@/lib/live/liveState';
+import { saveOfflineSummaries } from '@/lib/offline/offlineStore';
 
 const LAST_SEEN_PREFIX = 'krikbuzz:lastSeen:';
 
@@ -137,6 +139,18 @@ export function useMatchIntelligence(
             }
             return res;
           });
+          if (res.recentCompleted.length > 0) {
+            void saveOfflineSummaries(
+              matchId,
+              res.recentCompleted.map((s) => ({
+                cycle: s.cycle,
+                headline: s.headline ?? '',
+                summary: s.summary ?? '',
+                resultText: s.resultText ?? null,
+                source: s.source,
+              })),
+            );
+          }
           lastSeqFetchedRef.current = { cycle: res.cycle, seq: res.asOfSeq, lang: res.language };
         } else {
           lastSeqFetchedRef.current = null;
@@ -283,10 +297,12 @@ export function useMatchIntelligence(
 export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchIntelligence> }) {
   const { data, loading, error, lang, changeLang, selectedCycle, setSelectedCycle, openCatchUp } =
     intel;
+  const tts = useSpeechSynthesis(`recap-${data?.cycle ?? 'live'}`);
   const recap = data?.recap;
   const prevDone = data?.previousCompleted;
   const sourceLabel =
     recap?.source === 'ai' ? 'AI-phrased · Grounded' : 'Match data · Deterministic';
+  const voiceLang = lang === 'hi' ? 'hi-IN' : 'en-IN';
 
   return (
     <section aria-label="Match recap and intelligence" className="ed-card overflow-hidden">
@@ -353,9 +369,33 @@ export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchInt
               <p className="font-display text-lg font-extrabold tracking-tight text-ink">
                 {recap.headline}
               </p>
-              <span className="text-[11px] text-muted tabular-nums">
-                As of ball #{data?.asOfSeq ?? recap.sourceSeq}
-              </span>
+              <div className="flex items-center gap-2">
+                {tts.supported && (
+                  <button
+                    type="button"
+                    aria-pressed={tts.speakingId === 'recap'}
+                    onClick={() =>
+                      tts.speak('recap', `${recap.headline}. ${recap.summary ?? ''}`, voiceLang)
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent"
+                  >
+                    {tts.speakingId === 'recap' ? (
+                      <>
+                        <Square className="h-2.5 w-2.5" aria-hidden="true" />
+                        Stop
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3 w-3" aria-hidden="true" />
+                        Listen
+                      </>
+                    )}
+                  </button>
+                )}
+                <span className="text-[11px] text-muted tabular-nums">
+                  As of ball #{data?.asOfSeq ?? recap.sourceSeq}
+                </span>
+              </div>
             </div>
             {recap.summary && <p className="text-sm leading-relaxed text-ink-2">{recap.summary}</p>}
             {recap.highlights.length > 0 && (
@@ -639,6 +679,8 @@ export function CatchMeUpDialog({
     lang,
     changeLang,
   } = intel;
+  const tts = useSpeechSynthesis(`catchup-${catchUpData?.cycle ?? 'live'}`);
+  const voiceLang = lang === 'hi' ? 'hi-IN' : 'en-IN';
 
   useEffect(() => {
     if (!catchUpOpen) return;
@@ -770,10 +812,35 @@ export function CatchMeUpDialog({
             </div>
           )}
 
-          <div className="flex justify-end pt-1">
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {tts.supported && catchUpData?.narrative ? (
+              <button
+                type="button"
+                aria-pressed={tts.speakingId === 'catchup'}
+                onClick={() => tts.speak('catchup', catchUpData.narrative, voiceLang)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong bg-surface-2 px-3 py-2 text-xs font-bold text-ink hover:border-accent hover:text-accent"
+              >
+                {tts.speakingId === 'catchup' ? (
+                  <>
+                    <Square className="h-3 w-3" aria-hidden="true" />
+                    Stop
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Listen
+                  </>
+                )}
+              </button>
+            ) : (
+              <span />
+            )}
             <button
               type="button"
-              onClick={() => setCatchUpOpen(false)}
+              onClick={() => {
+                tts.stop();
+                setCatchUpOpen(false);
+              }}
               className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-accent-ink hover:brightness-105"
             >
               Return to live
