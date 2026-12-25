@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatEvent } from '@/lib/api/chat';
 import { apiGet } from '@/lib/api/client';
+import type { InningsSummaryEvent } from '@/lib/api/intelligence';
 import { socketUrl } from '@/lib/config';
 import {
   MAX_REPLAY_BUFFER,
@@ -60,6 +61,7 @@ export interface LiveEventListeners {
   onOverSettled?: (event: OverSettledEvent) => void;
   onLeaderboardUpdated?: (event: LeaderboardUpdatedEvent) => void;
   onChat?: (event: ChatEvent) => void;
+  onInningsSummary?: (event: InningsSummaryEvent) => void;
   onReconnected?: () => void;
 }
 
@@ -277,6 +279,9 @@ export function useLiveMatch(matchId = 'demo', listeners?: LiveEventListeners): 
           return;
         case 'chat':
           listenersRef.current?.onChat?.(frame as unknown as ChatEvent);
+          return;
+        case 'innings_summary':
+          listenersRef.current?.onInningsSummary?.(frame as unknown as InningsSummaryEvent);
           return;
         case 'heartbeat': {
           const current = viewRef.current;

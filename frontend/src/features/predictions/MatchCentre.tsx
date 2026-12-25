@@ -11,6 +11,13 @@ import {
 } from '@/components/Icons';
 import { AskMatchPanel } from '@/features/ask/AskMatchPanel';
 import { FanChatPanel, type FanChatBridge } from '@/features/chat/FanChatPanel';
+import {
+  CatchMeUpDialog,
+  ChaseAndPhasesCard,
+  IntelligenceHighlights,
+  MatchRecapCard,
+  useMatchIntelligence,
+} from '@/features/intelligence/MatchIntelligencePanel';
 import { CatchUpBanner } from '@/features/live/CatchUpBanner';
 import { CommentaryFeed } from '@/features/live/CommentaryFeed';
 import { CurrentPlayers } from '@/features/live/CurrentPlayers';
@@ -19,6 +26,7 @@ import { FullScorecard } from '@/features/live/FullScorecard';
 import { HeroScoreboard } from '@/features/live/HeroScoreboard';
 import { CurrentPartnershipCard, MatchLeadersCard } from '@/features/live/MatchSidebarWidgets';
 import type { ChatEvent } from '@/lib/api/chat';
+import type { InningsSummaryEvent } from '@/lib/api/intelligence';
 import { useLiveMatch, type Connection } from '@/lib/live/useLiveMatch';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { PredictionHistoryPanel } from './PredictionHistoryPanel';
@@ -90,6 +98,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   const [mobileTab, setMobileTab] = useState<MobileTab>('live');
   const [showMiniBar, setShowMiniBar] = useState(false);
   const [missedHighlight, setMissedHighlight] = useState<number[] | undefined>(undefined);
+  const [summaryEvent, setSummaryEvent] = useState<InningsSummaryEvent | null>(null);
 
   const onOverSettled = useCallback(
     (event: Parameters<typeof feedback.handleOverSettled>[0]) => {
@@ -100,6 +109,10 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
 
   const onChat = useCallback((event: ChatEvent) => {
     chatBridgeRef.current?.onMessage(event.message);
+  }, []);
+
+  const onInningsSummary = useCallback((event: InningsSummaryEvent) => {
+    setSummaryEvent(event);
   }, []);
 
   const onReconnected = useCallback(() => {
@@ -113,9 +126,11 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
       onOverSettled,
       onLeaderboardUpdated: feedback.handleLeaderboardUpdated,
       onChat,
+      onInningsSummary,
       onReconnected,
     },
   );
+  const intel = useMatchIntelligence(matchId, view, summaryEvent);
 
   useEffect(() => {
     if (view) cycleRef.current = view.cycle;
@@ -157,6 +172,12 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
       setDesktopTab('commentary');
       setMobileTab('live');
     }
+  };
+
+  const jumpToSeqs = (seqs: number[]) => {
+    setMissedHighlight(seqs);
+    setDesktopTab('commentary');
+    setMobileTab('live');
   };
 
   const visClass = (showMobile: boolean, showDesktop: boolean) =>
@@ -251,6 +272,11 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
       <div className="mt-4 grid grid-cols-1 gap-4 lg:mt-5 lg:grid-cols-12 lg:items-start lg:gap-5">
         {/* PRIMARY CONTENT (always visible; individual panels control responsive visibility) */}
         <div className={`min-w-0 space-y-4 ${mainColSpan}`}>
+          {/* Match Recap & Catch Me Up */}
+          <div className={visClass(mobileTab === 'live', isOverviewDesktop || isCommentaryDesktop)}>
+            <MatchRecapCard intel={intel} />
+          </div>
+
           {/* Current Players */}
           <div className={visClass(mobileTab === 'live', isOverviewDesktop || isCommentaryDesktop)}>
             {view && <CurrentPlayers view={view} />}
@@ -284,9 +310,15 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
 
           {/* Interactive Cricket Analytics (single lazy-loaded instance) */}
           <div className={visClass(mobileTab === 'live', isStatsDesktop || isOverviewDesktop)}>
-            <Suspense fallback={<AnalyticsFallback />}>
-              <MatchAnalytics view={view} compact={isOverviewDesktop} />
-            </Suspense>
+            <ChaseAndPhasesCard data={intel.data} />
+            <div className="mt-4">
+              <IntelligenceHighlights data={intel.data} onSelectSeq={jumpToSeqs} />
+            </div>
+            <div className="mt-4">
+              <Suspense fallback={<AnalyticsFallback />}>
+                <MatchAnalytics view={view} compact={isOverviewDesktop} />
+              </Suspense>
+            </div>
           </div>
 
           {/* Predictions & History */}
@@ -444,6 +476,8 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
           })}
         </div>
       </nav>
+
+      <CatchMeUpDialog intel={intel} onSelectSeq={jumpToSeqs} />
     </div>
   );
 }

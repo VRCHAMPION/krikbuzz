@@ -223,6 +223,29 @@ export function useFanChat(matchId: string): FanChatController {
     }
   }, [commitState, loadInitialHistory, matchId]);
 
+  // Gentle cursor reconciliation recovers messages missed if Redis Pub/Sub drops while WS stays open.
+  useEffect(() => {
+    const sync = () => {
+      if (
+        mountedRef.current &&
+        stateRef.current.loadedInitial &&
+        document.visibilityState === 'visible'
+      ) {
+        void recoverAfterReconnect();
+      }
+    };
+    const interval = setInterval(sync, 20_000);
+    const onOnline = () => sync();
+    const onVisibility = () => sync();
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [recoverAfterReconnect]);
+
   const scheduleGapRecovery = useCallback(() => {
     clearTimeout(recoveryTimerRef.current);
     recoveryTimerRef.current = setTimeout(() => {

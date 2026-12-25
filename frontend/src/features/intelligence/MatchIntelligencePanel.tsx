@@ -1,0 +1,786 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Radio, Sparkles, Trophy, X } from 'lucide-react';
+import {
+  fetchCatchUpReport,
+  fetchMatchIntelligence,
+  type CatchUpApiResponse,
+  type HighlightEventView,
+  type InningsSummaryEvent,
+  type MatchIntelligenceResponse,
+  type SummaryLanguage,
+} from '@/lib/api/intelligence';
+import type { LiveView } from '@/lib/live/liveState';
+
+const LAST_SEEN_PREFIX = 'krikbuzz:lastSeen:';
+
+interface LastSeen {
+  cycle: number;
+  seq: number;
+}
+
+function readLastSeen(matchId: string): LastSeen | null {
+  try {
+    const raw = window.localStorage.getItem(`${LAST_SEEN_PREFIX}${matchId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastSeen>;
+    if (
+      typeof parsed.cycle === 'number' &&
+      Number.isFinite(parsed.cycle) &&
+      typeof parsed.seq === 'number' &&
+      Number.isFinite(parsed.seq)
+    ) {
+      return { cycle: parsed.cycle, seq: parsed.seq };
+    }
+  } catch {
+    // Ignore storage errors (private browsing / quota).
+  }
+  return null;
+}
+
+function writeLastSeen(matchId: string, val: LastSeen): void {
+  try {
+    window.localStorage.setItem(`${LAST_SEEN_PREFIX}${matchId}`, JSON.stringify(val));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+const LANG_OPTIONS: ReadonlyArray<{ id: SummaryLanguage; label: string }> = [
+  { id: 'en', label: 'EN' },
+  { id: 'hi', label: 'हिं' },
+  { id: 'hinglish', label: 'Hinglish' },
+];
+
+const HIGHLIGHT_FILTERS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'wicket', label: 'Wickets' },
+  { id: 'boundary', label: 'Boundaries' },
+  { id: 'milestone', label: 'Milestones' },
+  { id: 'over', label: 'Overs' },
+];
+
+type CatchUpRange = 'visit' | 'over1' | 'over3' | 'over5' | 'balls10' | 'innings';
+
+const CATCH_UP_RANGES: ReadonlyArray<{ id: CatchUpRange; label: string }> = [
+  { id: 'visit', label: 'Since last visit' },
+  { id: 'over1', label: 'Last over' },
+  { id: 'over3', label: 'Last 3 overs' },
+  { id: 'over5', label: 'Last 5 overs' },
+  { id: 'balls10', label: 'Last 10 balls' },
+  { id: 'innings', label: 'Innings recap' },
+];
+
+/**
+ * Shared match intelligence controller: fetches recap, highlights, turning points, chase,
+ * momentum phases, and previous completed match summaries without polling per ball.
+ */
+export function useMatchIntelligence(
+  matchId: string,
+  view: LiveView | null,
+  summaryEvent: InningsSummaryEvent | null,
+) {
+  const [lang, setLang] = useState<SummaryLanguage>('en');
+  const [selectedCycle, setSelectedCycle] = useState<number | null>(null);
+  const [data, setData] = useState<MatchIntelligenceResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [catchUpOpen, setCatchUpOpen] = useState(false);
+  const [catchUpRange, setCatchUpRange] = useState<CatchUpRange>('over3');
+  const [catchUpData, setCatchUpData] = useState<CatchUpApiResponse | null>(null);
+  const [catchUpLoading, setCatchUpLoading] = useState(false);
+  const [catchUpError, setCatchUpError] = useState<string | null>(null);
+
+  // Capture initial last-seen BEFORE live updates overwrite it!
+  const [visitBaseline] = useState<LastSeen | null>(() => readLastSeen(matchId));
+  const abortRef = useRef<AbortController | null>(null);
+  const catchAbortRef = useRef<AbortController | null>(null);
+  const lastSeqFetchedRef = useRef<{ cycle: number; seq: number; lang: SummaryLanguage } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!view) return;
+    // Save latest viewed position gently once live updates occur.
+    const t = setTimeout(() => {
+      writeLastSeen(matchId, { cycle: view.cycle, seq: view.lastApplied });
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [matchId, view]);
+
+  const load = useCallback(
+    async (opts: { cycle?: number | null; lang?: SummaryLanguage } = {}) => {
+      const targetLang = opts.lang ?? lang;
+      const targetCycle = opts.cycle === undefined ? selectedCycle : opts.cycle;
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchMatchIntelligence(matchId, {
+          cycle: targetCycle ?? undefined,
+          lang: targetLang,
+          signal: ctrl.signal,
+        });
+        if (ctrl.signal.aborted) return;
+        // Reject stale responses for live mode (older cycle or older sequence in same cycle).
+        if (targetCycle === null) {
+          setData((prev) => {
+            if (prev && prev.cycle > res.cycle) return prev;
+            if (
+              prev &&
+              prev.cycle === res.cycle &&
+              prev.asOfSeq > res.asOfSeq &&
+              prev.language === res.language
+            ) {
+              return prev;
+            }
+            return res;
+          });
+          lastSeqFetchedRef.current = { cycle: res.cycle, seq: res.asOfSeq, lang: res.language };
+        } else {
+          lastSeqFetchedRef.current = null;
+          setData(res);
+        }
+      } catch {
+        if (!ctrl.signal.aborted) setError('Match recap is temporarily unavailable.');
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
+      }
+    },
+    [lang, matchId, selectedCycle],
+  );
+
+  // Refresh when cycle changes, language changes, completed summary arrives, or every ~6 balls.
+  const viewCycle = view?.cycle ?? null;
+  const viewSeq = view?.lastApplied ?? 0;
+  useEffect(() => {
+    if (selectedCycle !== null) return;
+    const prev = lastSeqFetchedRef.current;
+    const shouldFetch =
+      prev === null ||
+      prev.lang !== lang ||
+      (viewCycle !== null && prev.cycle !== viewCycle) ||
+      (viewCycle !== null && viewSeq - prev.seq >= 6);
+    if (!shouldFetch) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void load({ cycle: null, lang });
+    });
+    return () => {
+      active = false;
+    };
+  }, [lang, load, selectedCycle, viewCycle, viewSeq]);
+
+  useEffect(() => {
+    if (!summaryEvent || selectedCycle !== null) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void load({ cycle: null, lang });
+    });
+    return () => {
+      active = false;
+    };
+  }, [lang, load, selectedCycle, summaryEvent]);
+
+  useEffect(() => {
+    if (selectedCycle === null) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void load({ cycle: selectedCycle, lang });
+    });
+    return () => {
+      active = false;
+    };
+  }, [lang, load, selectedCycle]);
+
+  const loadCatchUp = useCallback(
+    async (range: CatchUpRange, targetLang: SummaryLanguage = lang) => {
+      catchAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      catchAbortRef.current = ctrl;
+      setCatchUpLoading(true);
+      setCatchUpError(null);
+      try {
+        const base = visitBaseline;
+        const opts =
+          range === 'visit' && base
+            ? { sinceSeq: base.seq, sinceCycle: base.cycle, lang: targetLang }
+            : range === 'over1'
+              ? { overs: 1, lang: targetLang }
+              : range === 'over3'
+                ? { overs: 3, lang: targetLang }
+                : range === 'over5'
+                  ? { overs: 5, lang: targetLang }
+                  : range === 'balls10'
+                    ? { balls: 10, lang: targetLang }
+                    : { currentInnings: true, lang: targetLang };
+        const res = await fetchCatchUpReport(matchId, { ...opts, signal: ctrl.signal });
+        if (!ctrl.signal.aborted) setCatchUpData(res);
+      } catch {
+        if (!ctrl.signal.aborted) setCatchUpError('Could not build catch-up summary right now.');
+      } finally {
+        if (!ctrl.signal.aborted) setCatchUpLoading(false);
+      }
+    },
+    [lang, matchId, visitBaseline],
+  );
+
+  const openCatchUp = useCallback(
+    (range?: CatchUpRange) => {
+      const next = range ?? (visitBaseline ? 'visit' : 'over3');
+      setCatchUpRange(next);
+      setCatchUpOpen(true);
+      void loadCatchUp(next, lang);
+    },
+    [lang, loadCatchUp, visitBaseline],
+  );
+
+  const changeCatchUpRange = useCallback(
+    (range: CatchUpRange) => {
+      setCatchUpRange(range);
+      void loadCatchUp(range, lang);
+    },
+    [lang, loadCatchUp],
+  );
+
+  const changeLang = useCallback(
+    (next: SummaryLanguage) => {
+      setLang(next);
+      if (catchUpOpen) void loadCatchUp(catchUpRange, next);
+    },
+    [catchUpOpen, catchUpRange, loadCatchUp],
+  );
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      catchAbortRef.current?.abort();
+    };
+  }, []);
+
+  return {
+    data,
+    loading,
+    error,
+    lang,
+    changeLang,
+    selectedCycle,
+    setSelectedCycle,
+    reload: () => void load(),
+    catchUpOpen,
+    setCatchUpOpen,
+    catchUpRange,
+    changeCatchUpRange,
+    catchUpData,
+    catchUpLoading,
+    catchUpError,
+    openCatchUp,
+    hasVisitBaseline: visitBaseline !== null,
+  };
+}
+
+export function MatchRecapCard({ intel }: { intel: ReturnType<typeof useMatchIntelligence> }) {
+  const { data, loading, error, lang, changeLang, selectedCycle, setSelectedCycle, openCatchUp } =
+    intel;
+  const recap = data?.recap;
+  const prevDone = data?.previousCompleted;
+  const sourceLabel =
+    recap?.source === 'ai' ? 'AI-phrased · Grounded' : 'Match data · Deterministic';
+
+  return (
+    <section aria-label="Match recap and intelligence" className="ed-card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
+          <h2 className="text-sm font-bold tracking-tight text-ink">
+            {selectedCycle !== null ? `Match ${selectedCycle} Summary` : 'Match Recap'}
+          </h2>
+          {recap && (
+            <span className="rounded-md border border-line-strong bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink-2">
+              {sourceLabel}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="Summary language"
+            className="flex rounded-lg border border-line bg-surface p-0.5"
+          >
+            {LANG_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={lang === opt.id}
+                onClick={() => changeLang(opt.id)}
+                className={`rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                  lang === opt.id ? 'bg-accent text-accent-ink' : 'text-ink-2 hover:text-ink'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => openCatchUp()}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-bold text-accent-ink transition hover:brightness-105"
+          >
+            <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+            Catch Me Up
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-3 p-4">
+        {loading && !recap && <p className="text-xs text-muted">Loading match recap…</p>}
+        {error && !recap && (
+          <div className="flex items-center justify-between gap-2 text-xs text-ink-2">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={intel.reload}
+              className="rounded-lg border border-line-strong px-2.5 py-1 font-semibold hover:text-accent"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {recap && (
+          <>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="font-display text-lg font-extrabold tracking-tight text-ink">
+                {recap.headline}
+              </p>
+              <span className="text-[11px] text-muted tabular-nums">
+                As of ball #{data?.asOfSeq ?? recap.sourceSeq}
+              </span>
+            </div>
+            {recap.summary && <p className="text-sm leading-relaxed text-ink-2">{recap.summary}</p>}
+            {recap.highlights.length > 0 && (
+              <ul className="space-y-1.5 border-t border-line pt-2.5 text-xs text-ink-2">
+                {recap.highlights.map((h) => (
+                  <li key={h.factKey} className="flex items-start gap-2">
+                    <span
+                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                      aria-hidden="true"
+                    />
+                    <span>{h.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+
+        {/* Previous completed match switcher (survives automatic cycle transition!) */}
+        {(prevDone || selectedCycle !== null) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs">
+            {selectedCycle !== null ? (
+              <button
+                type="button"
+                onClick={() => setSelectedCycle(null)}
+                className="inline-flex items-center gap-1.5 font-bold text-accent hover:underline"
+              >
+                Back to live match
+              </button>
+            ) : (
+              prevDone && (
+                <div className="flex min-w-0 items-center gap-2 text-ink-2">
+                  <Trophy className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+                  <span className="truncate">
+                    Prev: Match {prevDone.cycle} — {prevDone.resultText ?? prevDone.headline}
+                  </span>
+                </div>
+              )
+            )}
+            {selectedCycle === null && prevDone && (
+              <button
+                type="button"
+                onClick={() => setSelectedCycle(prevDone.cycle)}
+                className="shrink-0 rounded-lg border border-line-strong bg-surface-2 px-2.5 py-1 font-bold text-ink hover:border-accent hover:text-accent"
+              >
+                View Match {prevDone.cycle}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function IntelligenceHighlights({
+  data,
+  onSelectSeq,
+}: {
+  data: MatchIntelligenceResponse | null;
+  onSelectSeq: (seqs: number[]) => void;
+}) {
+  const [filter, setFilter] = useState<string>('all');
+  const [tab, setTab] = useState<'highlights' | 'turning'>('highlights');
+  if (!data) return null;
+
+  const filtered: HighlightEventView[] =
+    filter === 'all' ? data.highlights : data.highlights.filter((h) => h.kind === filter);
+
+  return (
+    <section aria-label="Highlights and turning points" className="ed-card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2 px-4 py-2.5">
+        <div role="tablist" aria-label="Key moments view" className="flex gap-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'highlights'}
+            onClick={() => setTab('highlights')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+              tab === 'highlights' ? 'bg-accent text-accent-ink' : 'text-ink-2 hover:text-ink'
+            }`}
+          >
+            Highlights ({data.highlights.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'turning'}
+            onClick={() => setTab('turning')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+              tab === 'turning' ? 'bg-accent text-accent-ink' : 'text-ink-2 hover:text-ink'
+            }`}
+          >
+            Turning Points ({data.turningPoints.length})
+          </button>
+        </div>
+        {tab === 'highlights' && (
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Filter highlights">
+            {HIGHLIGHT_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={filter === f.id}
+                onClick={() => setFilter(f.id)}
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                  filter === f.id
+                    ? 'border-accent bg-accent-soft text-accent'
+                    : 'border-line text-ink-2 hover:text-ink'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="divide-y divide-line">
+        {tab === 'highlights' ? (
+          filtered.length === 0 ? (
+            <p className="p-4 text-xs text-muted">No matching highlights yet.</p>
+          ) : (
+            filtered
+              .slice()
+              .reverse()
+              .slice(0, 12)
+              .map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => onSelectSeq(h.evidenceSeqs.length ? h.evidenceSeqs : [h.seq])}
+                  className="flex w-full items-start justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-surface-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-ink">{h.title}</p>
+                    <p className="mt-0.5 text-xs text-ink-2">{h.description}</p>
+                  </div>
+                  <span className="shrink-0 rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-bold text-muted tabular-nums">
+                    {h.label}
+                  </span>
+                </button>
+              ))
+          )
+        ) : data.turningPoints.length === 0 ? (
+          <p className="p-4 text-xs text-muted">
+            Turning points appear as clusters, big overs, or partnerships build.
+          </p>
+        ) : (
+          data.turningPoints.map((tp) => (
+            <div key={tp.id} className="space-y-1 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-ink">{tp.title}</p>
+                <span className="rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[10px] font-semibold text-muted">
+                  Analytical observation · {tp.metricLabel}
+                </span>
+              </div>
+              <p className="text-xs text-ink-2">{tp.description}</p>
+              <p className="text-[11px] text-muted">{tp.reason}</p>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function ChaseAndPhasesCard({ data }: { data: MatchIntelligenceResponse | null }) {
+  if (!data) return null;
+  const { chase, phases, playerInsights } = data;
+  return (
+    <section aria-label="Chase pressure and match phases" className="ed-card space-y-4 p-4">
+      {chase && (
+        <div className="rounded-xl border border-line bg-surface-2 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-bold tracking-wider text-accent uppercase">
+              Chase Intelligence
+            </h3>
+            {chase.status === 'in_progress' && chase.requiredRunRate !== null && (
+              <span className="text-xs font-bold text-ink tabular-nums">
+                RRR {chase.requiredRunRate.toFixed(2)}
+                {chase.lastTwoOversRate !== null
+                  ? ` vs L2 ${chase.lastTwoOversRate.toFixed(2)}`
+                  : ''}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-ink-2">{chase.observation}</p>
+          {chase.crrProjectedScore !== null && (
+            <p className="mt-1 text-[11px] text-muted tabular-nums">
+              Current-rate projection: {chase.crrProjectedScore} ({chase.projectedNote})
+            </p>
+          )}
+        </div>
+      )}
+
+      <div>
+        <h3 className="text-xs font-bold tracking-wider text-muted uppercase">
+          Innings Phases (Innings {data.innings})
+        </h3>
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {phases.map((p) => (
+            <div
+              key={p.name}
+              className="rounded-xl border border-line bg-surface-2 p-3 text-xs tabular-nums"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-ink">{p.name}</span>
+                <span className="text-[10px] font-semibold text-muted uppercase">{p.status}</span>
+              </div>
+              <p className="mt-1 font-display text-lg font-extrabold text-accent">
+                {p.runs}/{p.wickets}{' '}
+                <span className="font-sans text-xs font-semibold text-ink-2">({p.overs})</span>
+              </p>
+              <p className="text-[11px] text-muted">
+                RR {p.runRate !== null ? p.runRate.toFixed(2) : '—'} · {p.boundaries} bdry ·{' '}
+                {p.dotBalls} dot
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {(playerInsights.topBatter ||
+        playerInsights.topBowler ||
+        playerInsights.mostEconomicalBowler) && (
+        <div className="grid grid-cols-1 gap-2 border-t border-line pt-3 sm:grid-cols-3 text-xs tabular-nums">
+          {playerInsights.topBatter && (
+            <div className="rounded-lg bg-surface-2 px-3 py-2">
+              <p className="text-[10px] font-bold text-muted uppercase">Top Batter</p>
+              <p className="truncate font-bold text-ink">{playerInsights.topBatter.name}</p>
+              <p className="text-ink-2">
+                {playerInsights.topBatter.runs} ({playerInsights.topBatter.balls}) ·{' '}
+                {playerInsights.topBatter.teamSharePct ?? 0}% share
+              </p>
+            </div>
+          )}
+          {playerInsights.topBowler && (
+            <div className="rounded-lg bg-surface-2 px-3 py-2">
+              <p className="text-[10px] font-bold text-muted uppercase">Leading Bowler</p>
+              <p className="truncate font-bold text-ink">{playerInsights.topBowler.name}</p>
+              <p className="text-ink-2">
+                {playerInsights.topBowler.wickets}/{playerInsights.topBowler.runs} (
+                {playerInsights.topBowler.overs})
+              </p>
+            </div>
+          )}
+          {playerInsights.mostEconomicalBowler && (
+            <div className="rounded-lg bg-surface-2 px-3 py-2">
+              <p className="text-[10px] font-bold text-muted uppercase">Best Economy (≥1 ov)</p>
+              <p className="truncate font-bold text-ink">
+                {playerInsights.mostEconomicalBowler.name}
+              </p>
+              <p className="text-ink-2">
+                Econ {playerInsights.mostEconomicalBowler.economy?.toFixed(2) ?? '—'} (
+                {playerInsights.mostEconomicalBowler.overs})
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function CatchMeUpDialog({
+  intel,
+  onSelectSeq,
+}: {
+  intel: ReturnType<typeof useMatchIntelligence>;
+  onSelectSeq: (seqs: number[]) => void;
+}) {
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const {
+    catchUpOpen,
+    setCatchUpOpen,
+    catchUpRange,
+    changeCatchUpRange,
+    catchUpData,
+    catchUpLoading,
+    catchUpError,
+    lang,
+    changeLang,
+  } = intel;
+
+  useEffect(() => {
+    if (!catchUpOpen) return;
+    closeBtnRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCatchUpOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [catchUpOpen, setCatchUpOpen]);
+
+  if (!catchUpOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
+      <button
+        type="button"
+        aria-label="Close Catch Me Up overlay"
+        onClick={() => setCatchUpOpen(false)}
+        className="fixed inset-0 bg-black/50"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="catchup-title"
+        className="relative z-10 max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-line-strong bg-surface shadow-xl sm:rounded-2xl"
+      >
+        <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-3">
+          <div>
+            <h2 id="catchup-title" className="text-base font-bold text-ink">
+              Catch Me Up
+            </h2>
+            <p className="text-[11px] text-muted">Deterministic recap from stored deliveries</p>
+          </div>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            onClick={() => setCatchUpOpen(false)}
+            aria-label="Close Catch Me Up"
+            className="grid h-8 w-8 place-items-center rounded-lg border border-line text-ink-2 hover:text-ink"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="space-y-3 p-4">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Catch-up window">
+            {CATCH_UP_RANGES.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                aria-pressed={catchUpRange === r.id}
+                onClick={() => changeCatchUpRange(r.id)}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                  catchUpRange === r.id
+                    ? 'border-accent bg-accent text-accent-ink'
+                    : 'border-line bg-surface-2 text-ink-2 hover:text-ink'
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-1" role="group" aria-label="Catch-up language">
+            {LANG_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={lang === opt.id}
+                onClick={() => changeLang(opt.id)}
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                  lang === opt.id
+                    ? 'border-accent bg-accent-soft text-accent'
+                    : 'border-line text-ink-2'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {catchUpLoading && <p className="text-xs text-muted">Building catch-up recap…</p>}
+          {catchUpError && <p className="text-xs text-bad">{catchUpError}</p>}
+
+          {catchUpData && !catchUpLoading && (
+            <div className="space-y-3" aria-live="polite">
+              <p className="rounded-xl border border-accent/25 bg-accent-soft/40 p-3 text-sm leading-relaxed text-ink">
+                {catchUpData.narrative}
+              </p>
+
+              {catchUpData.blocks.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {catchUpData.blocks.map((blk) => (
+                    <div
+                      key={`${blk.innings}-${blk.fromSeq}`}
+                      className="rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs tabular-nums"
+                    >
+                      <span className="font-bold text-ink">
+                        Inn {blk.innings}: {blk.fromScore} → {blk.toScore}
+                      </span>
+                      <p className="text-ink-2">
+                        +{blk.runsAdded} runs · {blk.wicketsLost} wkt · {blk.fours}×4 · {blk.sixes}
+                        ×6
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {catchUpData.highlights.length > 0 && (
+                <div className="divide-y divide-line rounded-xl border border-line">
+                  {catchUpData.highlights.map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectSeq(h.evidenceSeqs.length ? h.evidenceSeqs : [h.seq]);
+                        setCatchUpOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-surface-2"
+                    >
+                      <span className="truncate font-semibold text-ink">{h.title}</span>
+                      <span className="shrink-0 text-muted tabular-nums">{h.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={() => setCatchUpOpen(false)}
+              className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-accent-ink hover:brightness-105"
+            >
+              Return to live
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
