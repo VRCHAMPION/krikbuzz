@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useAuthModal } from '@/features/auth/AuthModalContext';
 import { MAX_CHAT_CODE_POINTS, codePointLength } from './chatRules';
 import type { ChatNotice, SubmitOutcome } from './useFanChat';
 
@@ -26,6 +27,7 @@ export function ChatComposer({
     owner: ownerKey,
     text: '',
   });
+  const { openAuthModal } = useAuthModal();
   const composingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -78,7 +80,9 @@ export function ChatComposer({
       auth.scrollIntoView({ behavior: 'smooth', block: 'start' });
       const firstInput = auth.querySelector<HTMLElement>('input, button');
       firstInput?.focus({ preventScroll: true });
+      return;
     }
+    openAuthModal('login');
   }
 
   if (!isAuthenticated) {
@@ -156,7 +160,7 @@ export function ChatComposer({
         <button
           type="submit"
           disabled={!canSend}
-          className="min-h-11 shrink-0 rounded-md bg-accent px-4 text-sm font-semibold text-[#1a1200] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-11 shrink-0 rounded-lg bg-accent px-4 text-sm font-bold text-accent-ink transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {sending ? 'Sending…' : rateLimited ? `Wait ${cooldownSeconds}s` : 'Send'}
         </button>

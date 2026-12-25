@@ -32,8 +32,15 @@ export function useClearPrivatePredictionCache(matchId: string): void {
   useEffect(() => {
     const nextUser = user?.id ?? null;
     if (prevUserRef.current !== null && prevUserRef.current !== nextUser) {
-      queryClient.removeQueries({ queryKey: predictionKeys.myPredictionsAll(matchId) });
-      queryClient.removeQueries({ queryKey: predictionKeys.leaderboardAll(matchId) });
+      // Remove only the previous account's entries so the new account's in-flight query is not cancelled.
+      queryClient.removeQueries({
+        queryKey: predictionKeys.myPredictionsAll(matchId),
+        predicate: (query) => query.queryKey[4] !== nextUser,
+      });
+      queryClient.removeQueries({
+        queryKey: predictionKeys.leaderboardAll(matchId),
+        predicate: (query) => query.queryKey[3] !== (nextUser ?? 'anon'),
+      });
     }
     prevUserRef.current = nextUser;
   }, [user?.id, matchId, queryClient]);

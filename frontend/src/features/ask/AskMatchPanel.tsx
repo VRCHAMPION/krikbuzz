@@ -178,10 +178,7 @@ function AskMatchPanelInner({
   }
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className="mt-6 rounded-lg border border-line bg-surface p-4"
-    >
+    <section aria-labelledby={titleId} className="rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 id={titleId} className="text-lg font-semibold">
@@ -244,7 +241,7 @@ function AskMatchPanelInner({
           <button
             type="submit"
             disabled={pending || !trimmed || tooLong || cooldownSeconds > 0}
-            className="rounded bg-accent px-4 py-2 text-sm font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-accent-ink transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {pending ? 'Asking…' : cooldownSeconds > 0 ? `Wait ${cooldownSeconds}s` : 'Ask'}
           </button>
@@ -321,6 +318,11 @@ function AskMatchPanelInner({
                   {response.kind === 'refusal' && (
                     <span className="rounded border border-warn/40 px-1.5 py-0.5 text-[10px] text-warn uppercase">
                       Out of scope
+                    </span>
+                  )}
+                  {response.mode === 'template' && response.usedFallback && (
+                    <span className="rounded border border-line-strong px-1.5 py-0.5 text-[10px] text-ink-2 uppercase">
+                      Fallback data mode
                     </span>
                   )}
                   {isStale && <span className="text-warn">Score updated since this answer</span>}

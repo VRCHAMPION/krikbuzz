@@ -113,7 +113,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     await waitFor(() => expect(FakeWebSocket.open).toHaveLength(1));
     expect(await screen.findByText(/Innings 1 · Over 7/)).toBeInTheDocument();
     expect(screen.getByText(/Locks when over 7 begins/)).toBeInTheDocument();
-    expect(screen.getByText(/Sign in below to submit your prediction/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sign in to submit your prediction/i)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: '0–5 runs' })).toBeDisabled();
     expect(screen.queryByRole('heading', { name: 'My Predictions' })).not.toBeInTheDocument();
     expect(
@@ -307,7 +307,8 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     };
 
     renderCentre(makeAuth(FAN_A));
-    const table = await screen.findByRole('table');
+    const lbRegion = screen.getByRole('region', { name: 'Leaderboard' });
+    const table = await within(lbRegion).findByRole('table');
     expect(within(table).getAllByText('1')).toHaveLength(2);
     expect(screen.getByText(/Your rank:/i)).toHaveTextContent('#12');
 
@@ -433,7 +434,8 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     };
 
     const { rerender } = renderCentre(makeAuth(FAN_A), client);
-    expect(await screen.findByText(/0-5/)).toBeInTheDocument();
+    const myRegion = await screen.findByRole('region', { name: 'My Predictions' });
+    expect(await within(myRegion).findByText('0-5')).toBeInTheDocument();
 
     rerender(
       <QueryClientProvider client={client}>
@@ -442,8 +444,8 @@ describe('MatchCentre predictions, leaderboard and history', () => {
         </AuthContext.Provider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText(/11\+/)).toBeInTheDocument();
-    expect(screen.queryByText(/Pick 0-5/)).not.toBeInTheDocument();
+    expect(await within(myRegion).findByText('11+')).toBeInTheDocument();
+    expect(within(myRegion).queryByText('0-5')).not.toBeInTheDocument();
 
     rerender(
       <QueryClientProvider client={client}>

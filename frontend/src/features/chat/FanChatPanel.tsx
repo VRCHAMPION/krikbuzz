@@ -111,7 +111,7 @@ export const FanChatPanel = memo(function FanChatPanel({
   return (
     <section
       aria-labelledby="fan-chat-title"
-      className="mt-6 flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface"
+      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface"
     >
       <header className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
         <h2 id="fan-chat-title" className="text-base font-semibold tracking-tight text-ink">

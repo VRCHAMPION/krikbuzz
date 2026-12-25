@@ -29,7 +29,7 @@ export function PredictionHistoryPanel({ matchId = 'demo' }: PredictionHistoryPa
   return (
     <section
       aria-labelledby="my-predictions-title"
-      className="mt-6 rounded-lg border border-line bg-surface p-4"
+      className="rounded-xl border border-line bg-surface p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="my-predictions-title" className="text-lg font-semibold">
@@ -93,10 +93,10 @@ export function PredictionHistoryPanel({ matchId = 'demo' }: PredictionHistoryPa
             role="tab"
             aria-selected={scope === f.value}
             onClick={() => setScope(f.value)}
-            className={`min-h-8 rounded-md border px-2.5 text-xs font-semibold ${
+            className={`min-h-8 rounded-lg border px-2.5 text-xs font-bold transition ${
               scope === f.value
-                ? 'border-accent bg-accent text-[#1a1200]'
-                : 'border-line bg-bg text-muted hover:text-fg'
+                ? 'border-predict bg-predict text-predict-ink'
+                : 'border-line bg-surface-2 text-ink-2 hover:text-ink'
             }`}
           >
             {f.label}

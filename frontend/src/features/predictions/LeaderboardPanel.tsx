@@ -20,7 +20,7 @@ export function LeaderboardPanel({ matchId = 'demo' }: LeaderboardPanelProps) {
   return (
     <section
       aria-labelledby="leaderboard-title"
-      className="mt-6 rounded-lg border border-line bg-surface p-4"
+      className="rounded-xl border border-line bg-surface p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="leaderboard-title" className="text-lg font-semibold">
@@ -39,10 +39,10 @@ export function LeaderboardPanel({ matchId = 'demo' }: LeaderboardPanelProps) {
               role="tab"
               aria-selected={scope === value}
               onClick={() => setScope(value)}
-              className={`min-h-9 rounded-md border px-3 text-xs font-semibold ${
+              className={`min-h-8 rounded-lg border px-2.5 text-xs font-bold transition ${
                 scope === value
-                  ? 'border-accent bg-accent text-[#1a1200]'
-                  : 'border-line bg-bg text-muted hover:text-fg'
+                  ? 'border-predict bg-predict text-predict-ink'
+                  : 'border-line bg-surface-2 text-ink-2 hover:text-ink'
               }`}
             >
               {label}
@@ -100,9 +100,23 @@ export function LeaderboardPanel({ matchId = 'demo' }: LeaderboardPanelProps) {
                 return (
                   <tr
                     key={entry.userId}
-                    className={isMe ? 'bg-accent/15 font-semibold' : undefined}
+                    className={isMe ? 'bg-predict/12 font-semibold' : undefined}
                   >
-                    <td className="py-1.5 pr-2">{entry.rank}</td>
+                    <td className="py-2 pr-2">
+                      <span
+                        className={`inline-grid h-6 w-6 place-items-center rounded text-xs font-bold ${
+                          entry.rank === 1
+                            ? 'bg-predict/25 text-predict'
+                            : entry.rank === 2
+                              ? 'bg-ink/15 text-ink'
+                              : entry.rank === 3
+                                ? 'bg-[#d97706]/25 text-[#f59e0b]'
+                                : 'text-ink-2'
+                        }`}
+                      >
+                        {entry.rank}
+                      </span>
+                    </td>
                     <td className="max-w-36 truncate py-1.5 pr-2" title={entry.name}>
                       {entry.name}
                       {isMe ? ' (You)' : ''}

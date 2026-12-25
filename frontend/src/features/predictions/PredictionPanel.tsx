@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuthModal } from '@/features/auth/AuthModalContext';
 import type { Prediction, PredictionBucket } from '@/lib/api/predictions';
 import { useAuth } from '@/lib/auth/useAuth';
 import type { LiveView } from '@/lib/live/liveState';
@@ -34,6 +35,7 @@ export function PredictionPanel({
   onDismissNotice,
 }: PredictionPanelProps) {
   const { status: authStatus } = useAuth();
+  const { openAuthModal } = useAuthModal();
   const isAuthenticated = authStatus === 'authenticated';
   const myQuery = useMyPredictions(matchId, 'current', 50);
   const submit = useSubmitPrediction(matchId, onRefreshSnapshot);
@@ -128,7 +130,7 @@ export function PredictionPanel({
   return (
     <section
       aria-labelledby="predict-title"
-      className="mt-6 rounded-lg border border-line bg-surface p-4"
+      className="rounded-xl border border-line bg-surface p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="predict-title" className="text-lg font-semibold">
@@ -222,10 +224,10 @@ export function PredictionPanel({
                       aria-checked={isSelected}
                       disabled={!isAuthenticated || submit.isPending || isOffline}
                       onClick={() => setSelectedState({ key: windowKey, value: bucket.value })}
-                      className={`min-h-11 rounded-md border px-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 ${
+                      className={`min-h-11 rounded-lg border px-2 text-sm font-bold tabular-nums transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50 ${
                         isSelected
-                          ? 'border-accent bg-accent text-[#1a1200]'
-                          : 'border-line bg-bg hover:border-accent/60'
+                          ? 'border-predict bg-predict text-predict-ink'
+                          : 'border-line-strong bg-surface-2 text-ink hover:border-predict/70'
                       }`}
                     >
                       {bucket.label}
@@ -235,13 +237,22 @@ export function PredictionPanel({
               </div>
 
               {!isAuthenticated ? (
-                <p className="text-xs text-muted">Sign in below to submit your prediction.</p>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
+                  <p className="text-xs text-ink-2">Sign in to submit your prediction.</p>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('login')}
+                    className="shrink-0 rounded-lg border border-predict/60 bg-predict/12 px-2.5 py-1 text-xs font-bold text-predict hover:bg-predict/20"
+                  >
+                    Sign in
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
                   disabled={!canSubmit}
                   onClick={() => void onSubmit()}
-                  className="min-h-11 w-full rounded-md bg-accent px-4 text-sm font-semibold text-[#1a1200] disabled:opacity-50"
+                  className="min-h-11 w-full rounded-lg bg-predict px-4 text-sm font-bold text-predict-ink transition hover:brightness-105 disabled:opacity-50"
                 >
                   {submit.isPending ? 'Submitting…' : 'Submit prediction'}
                 </button>
@@ -249,7 +260,7 @@ export function PredictionPanel({
             </>
           )}
 
-          {feedback && (
+          {feedback && !(existingPrediction && feedback.tone === 'ok') && (
             <p
               role={feedback.tone === 'bad' ? 'alert' : 'status'}
               className={`text-sm ${
