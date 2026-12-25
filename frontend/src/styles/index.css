@@ -1,128 +1,186 @@
 @import 'tailwindcss';
 
 /*
- * Krikbuzz Live — Broadcast Match Centre Design Tokens
- * 4px spacing grid, restrained athletic slate palette, WCAG 2.2 AA contrast.
+ * Krikbuzz Live — Stadium meets Modern Sports Editorial design system.
+ * Default theme: cool editorial light (#F3F5F8 canvas + #FFFFFF cards + deep #0B1736 broadcast hero).
+ * Optional secondary theme: [data-theme="dark"] stadium charcoal night.
  */
 @theme {
-  --color-night: #080f19;
-  --color-bg: #080f19;
-  --color-surface: #101a29;
-  --color-surface-2: #162235;
-  --color-elevated: #1b2a40;
-  --color-line: #23334b;
-  --color-line-strong: #324866;
-
-  --color-ink: #f4f7fb;
-  --color-ink-2: #a7b5c9;
-  --color-muted: #8698b2;
-
-  --color-accent: #39e5aa;
-  --color-accent-ink: #041c14;
-  --color-four: #4da3ff;
-  --color-six: #a78bfa;
-  --color-wicket: #ff626d;
-  --color-predict: #f5b84b;
-  --color-predict-ink: #1e1502;
-
-  --color-focus: #7cc4ff;
-  --color-ok: #39e5aa;
-  --color-warn: #f5b84b;
-  --color-bad: #ff626d;
-
   --font-sans:
-    'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
-    sans-serif;
-  --font-display:
-    'Barlow Condensed', 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
-    sans-serif;
+    'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', 'Nirmala UI', 'Noto Sans Devanagari', sans-serif;
+  --font-display: 'Barlow Condensed', ui-sans-serif, system-ui, sans-serif;
+
+  --color-bg: var(--kb-bg);
+  --color-surface: var(--kb-surface);
+  --color-surface-2: var(--kb-surface-2);
+  --color-elevated: var(--kb-elevated);
+  --color-line: var(--kb-line);
+  --color-line-strong: var(--kb-line-strong);
+  --color-ink: var(--kb-ink);
+  --color-ink-2: var(--kb-ink-2);
+  --color-muted: var(--kb-muted);
+
+  --color-hero: #0b1736;
+  --color-hero-2: #132952;
+  --color-hero-ink: #f8fafc;
+  --color-hero-muted: #b6c5dc;
+  --color-lime: #c8f53b;
+  --color-lime-ink: #0b1736;
+
+  --color-accent: var(--kb-accent);
+  --color-accent-soft: var(--kb-accent-soft);
+  --color-accent-ink: var(--kb-accent-ink);
+  --color-focus: var(--kb-focus);
+
+  --color-four: var(--kb-four);
+  --color-six: var(--kb-six);
+  --color-wicket: var(--kb-wicket);
+  --color-predict: var(--kb-predict);
+  --color-predict-bg: var(--kb-predict-bg);
+  --color-predict-ink: var(--kb-predict-ink);
+
+  --color-ok: var(--kb-ok);
+  --color-warn: var(--kb-warn);
+  --color-bad: var(--kb-bad);
 }
 
 :root {
+  color-scheme: light;
+  --kb-bg: #f3f5f8;
+  --kb-surface: #ffffff;
+  --kb-surface-2: #f6f8fb;
+  --kb-elevated: #ffffff;
+  --kb-line: #e2e8f0;
+  --kb-line-strong: #cbd5e1;
+  --kb-ink: #0f172a;
+  --kb-ink-2: #3f4f66;
+  --kb-muted: #58687f;
+
+  --kb-accent: #1457e6;
+  --kb-accent-soft: #ebf1ff;
+  --kb-accent-ink: #ffffff;
+  --kb-focus: #1457e6;
+
+  --kb-four: #1d5fe3;
+  --kb-six: #6d28d9;
+  --kb-wicket: #c81e36;
+  --kb-predict: #b45309;
+  --kb-predict-bg: #fef3c7;
+  --kb-predict-ink: #ffffff;
+
+  --kb-ok: #047857;
+  --kb-warn: #b45309;
+  --kb-bad: #c81e36;
+
+  --kb-shadow-sm: 0 1px 2px rgba(11, 23, 54, 0.05), 0 1px 3px rgba(11, 23, 54, 0.04);
+  --kb-shadow-md: 0 10px 28px -12px rgba(11, 23, 54, 0.14), 0 2px 6px rgba(11, 23, 54, 0.05);
+  --kb-shadow-hero: 0 18px 42px -18px rgba(11, 23, 54, 0.55);
+}
+
+[data-theme='dark'] {
   color-scheme: dark;
-  --surface-card: #101a29;
-  --surface-sub: #162235;
-  --border-subtle: #23334b;
-  --seam-stroke: rgba(57, 229, 170, 0.11);
+  --kb-bg: #080e1a;
+  --kb-surface: #10192b;
+  --kb-surface-2: #162238;
+  --kb-elevated: #1a2942;
+  --kb-line: #23334e;
+  --kb-line-strong: #32476a;
+  --kb-ink: #f4f7fb;
+  --kb-ink-2: #b4c2d6;
+  --kb-muted: #8ea0ba;
+
+  --kb-accent: #5591ff;
+  --kb-accent-soft: rgba(85, 145, 255, 0.16);
+  --kb-accent-ink: #07101f;
+  --kb-focus: #c8f53b;
+
+  --kb-four: #60a5fa;
+  --kb-six: #b39aff;
+  --kb-wicket: #ff6b76;
+  --kb-predict: #f5b84b;
+  --kb-predict-bg: rgba(245, 184, 75, 0.16);
+  --kb-predict-ink: #121826;
+
+  --kb-ok: #34d399;
+  --kb-warn: #fbbf24;
+  --kb-bad: #ff6b76;
+
+  --kb-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --kb-shadow-md: 0 12px 30px -14px rgba(0, 0, 0, 0.55);
+  --kb-shadow-hero: 0 20px 46px -20px rgba(0, 0, 0, 0.72);
 }
 
 html {
-  background: var(--color-night);
-  color: var(--color-ink);
+  background-color: var(--kb-bg);
+  color: var(--kb-ink);
   font-family: var(--font-sans);
-  -webkit-text-size-adjust: 100%;
-  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
-  margin: 0;
   min-height: 100dvh;
-  background:
-    radial-gradient(ellipse 80% 42% at 50% -12%, rgba(27, 42, 64, 0.55), transparent 70%),
-    var(--color-night);
-  overflow-x: clip;
+  background-color: var(--kb-bg);
+  color: var(--kb-ink);
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
 }
 
-.font-display {
-  font-family: var(--font-display);
-}
-
-/* Visible keyboard focus everywhere (WCAG 2.2 AA). */
 :focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--kb-focus);
   outline-offset: 2px;
 }
 
-/* Skip link: hidden until focused. */
-.skip-link {
-  position: absolute;
-  left: 0.75rem;
-  top: -5rem;
-  padding: 0.5rem 0.875rem;
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-weight: 700;
-  font-size: 0.875rem;
-  border-radius: 0.5rem;
-  z-index: 60;
-}
-.skip-link:focus {
-  top: 0.75rem;
+.ed-card {
+  border-radius: 1rem;
+  border: 1px solid var(--kb-line);
+  background-color: var(--kb-surface);
+  box-shadow: var(--kb-shadow-sm);
 }
 
-/* Safe-area spacing helpers for notched mobile devices. */
-.pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+.ed-subcard {
+  border-radius: 0.75rem;
+  border: 1px solid var(--kb-line);
+  background-color: var(--kb-surface-2);
+}
+
+.ed-hero {
+  border-radius: 1.25rem;
+  background: linear-gradient(135deg, #09142e 0%, #0d1d44 52%, #132952 100%);
+  box-shadow: var(--kb-shadow-hero);
 }
 
 .kb-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
+  border-radius: 1rem;
+  border: 1px solid var(--kb-line);
+  background-color: var(--kb-surface);
+  box-shadow: var(--kb-shadow-sm);
 }
 
 .kb-subcard {
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-line);
-  border-radius: 0.625rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--kb-line);
+  background-color: var(--kb-surface-2);
 }
 
-/* Subtle broadcast event-driven microinteractions (120–240ms). */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @keyframes kb-score-pop {
   0% {
-    opacity: 0.75;
-    transform: translateY(3px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes kb-ball-in {
-  0% {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.96);
+    opacity: 0.65;
+    transform: translateY(3px) scale(0.985);
   }
   100% {
     opacity: 1;
@@ -130,37 +188,74 @@ body {
   }
 }
 
-.kb-score-tick {
-  animation: kb-score-pop 200ms ease-out;
+@keyframes kb-ball-in {
+  0% {
+    opacity: 0;
+    transform: translateY(5px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
-.kb-ball-new {
-  animation: kb-ball-in 180ms ease-out;
-}
-
-@keyframes kb-live-pulse {
+@keyframes kb-pulse-dot {
   0%,
   100% {
     opacity: 1;
   }
   50% {
-    opacity: 0.45;
+    opacity: 0.35;
   }
+}
+
+@keyframes kb-flash-boundary {
+  0% {
+    box-shadow: 0 0 0 0 rgba(200, 245, 59, 0.38);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgba(200, 245, 59, 0);
+  }
+}
+
+@keyframes kb-sheet-up {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.kb-score-tick {
+  animation: kb-score-pop 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kb-ball-new {
+  animation: kb-ball-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .kb-live-dot {
-  animation: kb-live-pulse 2s ease-in-out infinite;
+  animation: kb-pulse-dot 1.9s ease-in-out infinite;
+}
+
+.kb-event-flash {
+  animation: kb-flash-boundary 420ms ease-out;
+}
+
+.kb-sheet-in {
+  animation: kb-sheet-up 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
