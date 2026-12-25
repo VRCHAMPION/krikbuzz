@@ -17,8 +17,9 @@ from fastapi.middleware.gzip import GZipMiddleware
 from krikbuzz.api import ws
 from krikbuzz.api.client_ip import parse_networks
 from krikbuzz.api.errors import register_error_handlers
-from krikbuzz.api.http import auth, chat, commentary, health, live, predictions
+from krikbuzz.api.http import ask, auth, chat, commentary, health, live, predictions
 from krikbuzz.api.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
+from krikbuzz.app.ask import AskService
 from krikbuzz.app.auth.passwords import PasswordService
 from krikbuzz.app.auth.service import AuthService
 from krikbuzz.app.auth.tokens import TokenService
@@ -42,6 +43,7 @@ from krikbuzz.infra.redis.client import create_redis
 
 log = logging.getLogger(__name__)
 _CHAT_PATH_RE = re.compile(r"^/api/matches/[^/]+/chat/?$")
+_ASK_PATH_RE = re.compile(r"^/api/matches/[^/]+/ask/?$")
 
 
 @asynccontextmanager
@@ -89,6 +91,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         moderation,
         window_s=settings.chat_rate_window_s,
         max_per_window=settings.chat_rate_limit,
+    )
+    app.state.ask = AskService(
+        session_factory,
+        limiter,
+        llm_router,
+        rate_limit=settings.ask_rate_limit,
+        rate_window_s=settings.ask_rate_window_s,
+        timeout_s=max(2.0, settings.ai_timeout_s),
+        max_tokens=settings.ai_ask_max_tokens,
+        phrase_enabled=settings.ai_ask_phrase_enabled,
     )
     app.state.auth = AuthService(
         sessions=session_factory,
@@ -189,7 +201,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         BodySizeLimitMiddleware,
         max_bytes=settings.max_body_bytes,
-        path_limits=((_CHAT_PATH_RE, settings.chat_max_body_bytes),),
+        path_limits=(
+            (_CHAT_PATH_RE, settings.chat_max_body_bytes),
+            (_ASK_PATH_RE, 4 * 1024),
+        ),
     )
     # Added last so it is outermost: it sees every response, including CORS and error ones.
     app.add_middleware(RequestContextMiddleware)
@@ -200,5 +215,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(predictions.router)
     app.include_router(commentary.router)
     app.include_router(chat.router)
+    app.include_router(ask.router)
     app.include_router(ws.router)
     return app

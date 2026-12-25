@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     ai_ask_model: str = ""
     ai_ask_max_tokens: int = Field(default=256, ge=32, le=1024)
     ai_ask_max_concurrency: int = Field(default=4, ge=1, le=32)
+    ai_ask_phrase_enabled: bool = False
+    ask_rate_limit: int = Field(default=10, ge=1, le=120)
+    ask_rate_window_s: int = Field(default=60, ge=1, le=600)
     ai_summary_model: str = ""
     ai_summary_max_tokens: int = Field(default=256, ge=64, le=1024)
     ai_summary_max_concurrency: int = Field(default=1, ge=1, le=8)

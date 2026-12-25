@@ -11,6 +11,7 @@ import json
 import sys
 from pathlib import Path
 
+from krikbuzz.ai_eval.ask_eval import evaluate_ask, load_ask_dataset
 from krikbuzz.ai_eval.commentary_eval import evaluate_commentary, load_commentary_dataset
 from krikbuzz.ai_eval.evaluator import evaluate_moderation, load_dataset
 from krikbuzz.ai_eval.smoke import run_smoke_test
@@ -43,6 +44,20 @@ async def _run(args: argparse.Namespace) -> int:
             report = await run_smoke_test(provider, timeout_s=max(2.0, settings.ai_timeout_s))
             print(json.dumps(report, indent=2))
             return 0 if report["allPassed"] else 1
+
+        if args.command == "ask-eval":
+            ask_cases = load_ask_dataset(Path(args.dataset))
+            if args.limit is not None:
+                ask_cases = ask_cases[: max(0, args.limit)]
+            report = await evaluate_ask(
+                ask_cases,
+                provider if not args.fallback_only else None,
+                timeout_s=max(2.0, settings.ai_timeout_s),
+                max_tokens=settings.ai_ask_max_tokens,
+                use_fallback_only=args.fallback_only,
+            )
+            print(json.dumps(report, indent=2))
+            return 0
 
         if args.command == "commentary-eval":
             deliveries = load_commentary_dataset(Path(args.dataset))
@@ -87,6 +102,10 @@ def main() -> int:
     ce.add_argument("--dataset", default="tests/ai/commentary_dataset.json")
     ce.add_argument("--batch-size", type=int, default=4)
     ce.add_argument("--limit", type=int, default=None)
+    ae = sub.add_parser("ask-eval", help="Evaluate Ask the Match on deterministic match fixtures")
+    ae.add_argument("--dataset", default="tests/ai/ask_dataset.json")
+    ae.add_argument("--limit", type=int, default=None)
+    ae.add_argument("--fallback-only", action="store_true", help="Evaluate keyword fallback only")
     args = parser.parse_args()
     return asyncio.run(_run(args))
 
