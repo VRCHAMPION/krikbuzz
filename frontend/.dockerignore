@@ -1,7 +1,11 @@
 node_modules/
+.codeatlas/
 dist/
 coverage/
+.vite/
 .env
 .env.*
+certs/*.crt
+*.log
 Dockerfile
 .dockerignore

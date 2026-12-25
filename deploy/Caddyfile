@@ -1,0 +1,76 @@
+# Krikbuzz Live reverse proxy & static SPA server (Caddy 2).
+# SITE_ADDRESS:
+#   - Production: krikbuzz.krrishbhanushali.tech  (automatic HTTPS via Let's Encrypt)
+#   - Local HTTP rehearsal: :80                    (plain HTTP, zero ACME requests)
+#
+# BACKEND_UPSTREAMS:
+#   - Single instance (default): backend:8000
+#   - Two instances (--profile scale): backend:8000 backend-2:8000
+
+{$SITE_ADDRESS:krikbuzz.krrishbhanushali.tech} {
+	root * /srv
+	encode zstd gzip
+
+	# Security headers (HSTS sent only on HTTPS so local HTTP rehearsal never poisons localhost).
+	@https protocol https
+	header {
+		-Server
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	}
+	header @https Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	# HTTP API — never turn API 404s into SPA HTML; never cache API/auth responses by default.
+	handle /api {
+		header ?Cache-Control "no-store"
+		reverse_proxy {$BACKEND_UPSTREAMS:backend:8000} {
+			lb_policy round_robin
+			flush_interval -1
+			health_uri /api/ready
+			health_interval 10s
+			health_timeout 3s
+		}
+	}
+	handle /api/* {
+		header ?Cache-Control "no-store"
+		reverse_proxy {$BACKEND_UPSTREAMS:backend:8000} {
+			lb_policy round_robin
+			flush_interval -1
+			health_uri /api/ready
+			health_interval 10s
+			health_timeout 3s
+		}
+	}
+
+	# Live WebSocket (Caddy 2 proxies upgrade headers and X-Forwarded-For natively).
+	handle /ws {
+		reverse_proxy {$BACKEND_UPSTREAMS:backend:8000} {
+			lb_policy round_robin
+			health_uri /api/ready
+			health_interval 10s
+			health_timeout 3s
+		}
+	}
+
+	# Hashed static assets — immutable 1-year cache; missing assets return real 404, never HTML.
+	handle /assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Explicit static file extensions — missing JS/CSS/font/image files return real 404, never HTML.
+	@static_ext path_regexp static_ext \.(js|mjs|css|map|woff2|woff|ttf|svg|png|jpe?g|webp|ico|json|webmanifest|txt|xml)$
+	handle @static_ext {
+		file_server
+	}
+
+	# SPA routes (/, /status, etc.) — always revalidate index.html so deploys take effect immediately.
+	handle {
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

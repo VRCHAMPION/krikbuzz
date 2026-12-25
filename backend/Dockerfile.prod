@@ -1,0 +1,53 @@
+# Production backend image (multi-stage, runtime-only deps, non-root, no dev tooling).
+# Supports uvicorn, alembic migrations, and `python -m krikbuzz.cli`.
+
+FROM python:3.14-slim AS builder
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PYTHON_DOWNLOADS=never
+
+RUN pip install --no-cache-dir uv==0.13.9
+
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+
+FROM python:3.14-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/src \
+    PATH="/opt/venv/bin:$PATH"
+
+RUN groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+
+WORKDIR /app
+
+COPY --from=builder --chown=root:root /opt/venv /opt/venv
+COPY --chown=app:app alembic.ini ./
+COPY --chown=app:app migrations ./migrations
+COPY --chown=app:app src ./src
+
+USER app
+EXPOSE 8000
+STOPSIGNAL SIGTERM
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=6 \
+    CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/ready', timeout=3)"]
+
+CMD [ \
+    "uvicorn", \
+    "--factory", \
+    "krikbuzz.main:create_app", \
+    "--host", "0.0.0.0", \
+    "--port", "8000", \
+    "--workers", "1", \
+    "--ws-per-message-deflate", "false", \
+    "--proxy-headers", \
+    "--forwarded-allow-ips", "172.29.0.0/24", \
+    "--timeout-graceful-shutdown", "15" \
+]
