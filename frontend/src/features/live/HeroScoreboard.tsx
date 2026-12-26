@@ -239,9 +239,6 @@ export function HeroScoreboard({
                 {latestEvent.title}
               </span>
             )}
-            <span className="hidden rounded border border-white/20 bg-white/8 px-1.5 py-0.5 text-[10px] font-semibold text-hero-ink uppercase sm:inline">
-              Simulated
-            </span>
             <p
               role="status"
               className={`inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase ${conn.tone}`}
@@ -250,7 +247,8 @@ export function HeroScoreboard({
                 aria-hidden="true"
                 className={`h-1.5 w-1.5 rounded-full ${conn.dot} ${conn.pulse ? 'kb-live-dot' : ''}`}
               />
-              {conn.text}
+              <span className="text-hero-muted">Simulated ·</span>
+              <span>{conn.text}</span>
             </p>
           </div>
         </div>

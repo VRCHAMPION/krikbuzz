@@ -163,6 +163,11 @@ function deduplicateRecap(
     const norm = normalizeForDedup(h.text);
     if (norm === hlNorm) return false;
     if (showSummary && (norm === sumNorm || sumNorm.includes(norm))) return false;
+    if (hlNorm && norm.startsWith(hlNorm)) {
+      const remainder = norm.slice(hlNorm.length).trim();
+      if (!remainder) return false;
+      if (showSummary && (sumNorm === remainder || sumNorm.includes(remainder))) return false;
+    }
     return true;
   });
   return { showSummary, cleanedSummary, filteredHighlights };
@@ -720,9 +725,23 @@ export function IntelligenceHighlights({
   );
 }
 
-export function ChaseAndPhasesCard({ data }: { data: MatchIntelligenceResponse | null }) {
+export function ChaseAndPhasesCard({
+  data,
+  liveOvers,
+  liveSeq,
+  onRefresh,
+}: {
+  data: MatchIntelligenceResponse | null;
+  liveOvers?: string;
+  liveSeq?: number;
+  onRefresh?: () => void;
+}) {
   if (!data) return null;
   const { chase, phases, playerInsights } = data;
+  const phasesFreshness = formatFreshness(data, liveOvers, liveSeq);
+  const phasesLagging = Boolean(
+    data.cycleStatus === 'live' && liveSeq !== undefined && liveSeq > data.asOfSeq,
+  );
   return (
     <section aria-label="Chase pressure and match phases" className="ed-card space-y-4 p-4">
       {chase && (
@@ -754,9 +773,32 @@ export function ChaseAndPhasesCard({ data }: { data: MatchIntelligenceResponse |
       )}
 
       <div>
-        <h3 className="text-xs font-bold tracking-wider text-muted uppercase">
-          Innings Phases (Innings {data.innings})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-bold tracking-wider text-muted uppercase">
+            Innings Phases (Innings {data.innings})
+          </h3>
+          <div className="flex items-center gap-2 text-[11px] font-medium tabular-nums">
+            <span
+              className={
+                phasesLagging
+                  ? 'rounded-md border border-warn/40 bg-warn/10 px-2 py-0.5 font-semibold text-ink'
+                  : 'text-muted'
+              }
+            >
+              {phasesFreshness}
+              {phasesLagging && liveOvers ? ` · Live ${liveOvers} ov` : ''}
+            </span>
+            {phasesLagging && onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="rounded-md border border-line-strong bg-surface px-2 py-0.5 text-[11px] font-bold text-ink hover:border-accent hover:text-accent"
+              >
+                Update
+              </button>
+            )}
+          </div>
+        </div>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
           {phases.map((p) => {
             const isUpcoming =
@@ -1009,10 +1051,21 @@ export function CatchMeUpDialog({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-muted">
                 <span>{catchUpData.rangeLabel}</span>
                 <span className="tabular-nums">
-                  {catchUpData.deliveries} deliver{catchUpData.deliveries === 1 ? 'y' : 'ies'}
-                  {catchUpData.blocks.length > 0
-                    ? ` · Through ${Math.floor(catchUpData.blocks[catchUpData.blocks.length - 1]!.legalBalls / 6)}.${catchUpData.blocks[catchUpData.blocks.length - 1]!.legalBalls % 6} ov window`
-                    : ` · Ball #${catchUpData.asOfSeq}`}
+                  {(() => {
+                    const totalLegal = catchUpData.blocks.reduce(
+                      (acc, blk) => acc + blk.legalBalls,
+                      0,
+                    );
+                    const first = catchUpData.blocks[0];
+                    const last = catchUpData.blocks[catchUpData.blocks.length - 1];
+                    const rangePart =
+                      first?.fromLabel && last?.toLabel
+                        ? first.innings === last.innings
+                          ? `From ${first.fromLabel} to ${last.toLabel} ov · `
+                          : `Inn ${first.innings} ${first.fromLabel} to Inn ${last.innings} ${last.toLabel} · `
+                        : '';
+                    return `${rangePart}${catchUpData.deliveries} deliver${catchUpData.deliveries === 1 ? 'y' : 'ies'} recorded (${totalLegal} legal)`;
+                  })()}
                 </span>
               </div>
 

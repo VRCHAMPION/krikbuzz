@@ -115,10 +115,14 @@ export function DeliveryTimeline({
   const [followingLive, setFollowingLive] = useState(true);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const latestSeq = recent[recent.length - 1]?.seq ?? 0;
+  const inningsRecent =
+    activeInnings !== undefined && recent.some((b) => b.innings === activeInnings)
+      ? recent.filter((b) => b.innings === activeInnings)
+      : recent;
+  const latestSeq = inningsRecent[inningsRecent.length - 1]?.seq ?? 0;
 
-  const selected = recent.find((b) => b.seq === selectedSeq) ?? null;
-  const groups = groupBallsByOver(recent, overByOver, activeInnings);
+  const selected = inningsRecent.find((b) => b.seq === selectedSeq) ?? null;
+  const groups = groupBallsByOver(inningsRecent, overByOver, activeInnings);
 
   const syncScrollFlags = (el: HTMLDivElement) => {
     const distanceFromRight = el.scrollWidth - el.scrollLeft - el.clientWidth;

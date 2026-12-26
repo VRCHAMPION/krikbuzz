@@ -1504,6 +1504,8 @@ def build_catch_up(
                 "sixes": sum(1 for r in rows if r.boundary == 6),
                 "fromSeq": rows[0].seq,
                 "toSeq": last_b.seq,
+                "fromLabel": rows[0].label,
+                "toLabel": last_b.label,
             }
         )
 

@@ -162,6 +162,8 @@ export interface CatchUpBlockView {
   sixes: number;
   fromSeq: number;
   toSeq: number;
+  fromLabel?: string;
+  toLabel?: string;
 }
 
 export interface CatchUpApiResponse {

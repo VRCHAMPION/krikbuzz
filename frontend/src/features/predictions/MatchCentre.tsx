@@ -467,6 +467,9 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
             <span className="font-normal text-hero-muted">({view.overs} ov)</span>
           </span>
           <span className="inline-flex items-center gap-1.5 font-bold tracking-wider text-hero-muted uppercase">
+            <span className="rounded border border-white/20 bg-white/8 px-1 py-px text-[9px] font-semibold text-hero-ink">
+              Simulated
+            </span>
             <span
               className={`h-2 w-2 rounded-full ${MINI_DOT[effectiveConnection]}`}
               aria-hidden="true"
@@ -719,7 +722,12 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
               )}
             >
               <div className="space-y-4">
-                <ChaseAndPhasesCard data={intel.data} />
+                <ChaseAndPhasesCard
+                  data={intel.data}
+                  liveOvers={view?.overs}
+                  liveSeq={view?.lastApplied}
+                  onRefresh={intel.reload}
+                />
                 <IntelligenceHighlights data={intel.data} onSelectSeq={jumpToSeqs} />
                 <Suspense fallback={<AnalyticsFallback />}>
                   <MatchAnalytics
