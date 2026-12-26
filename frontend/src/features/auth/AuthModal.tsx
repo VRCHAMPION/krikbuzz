@@ -109,7 +109,7 @@ export function AuthModal({ open, initialMode = 'login', onClose }: AuthModalPro
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="kb-sheet-in relative w-full max-w-md overflow-hidden rounded-t-3xl border border-line-strong bg-surface shadow-2xl sm:rounded-2xl"
+        className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line-strong bg-surface shadow-2xl sm:rounded-2xl"
       >
         {/* Brand banner header */}
         <div className="flex items-start justify-between gap-3 bg-hero px-5 pt-5 pb-4 text-white sm:px-6">

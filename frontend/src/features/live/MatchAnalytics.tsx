@@ -125,16 +125,21 @@ export function MatchAnalytics({
   view,
   compact = false,
   showPhaseBreakdown = true,
+  onRefresh,
 }: {
   view: LiveView | null;
   compact?: boolean;
   showPhaseBreakdown?: boolean;
+  onRefresh?: () => void;
 }) {
   const inningsList = view?.scorecard?.innings ?? [];
   const activeInn =
     inningsList.find((i) => i.number === view?.innings) ??
     inningsList[inningsList.length - 1] ??
     null;
+  const isLagging = Boolean(
+    view && view.scorecardSeq !== undefined && view.scorecardSeq < view.lastApplied,
+  );
 
   if (!view || !activeInn) {
     return (
@@ -179,6 +184,26 @@ export function MatchAnalytics({
 
   return (
     <section aria-label="Match analytics" className="space-y-4">
+      {isLagging && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/35 bg-warn/10 px-3.5 py-2 text-xs text-ink"
+        >
+          <span className="font-medium tabular-nums">
+            Charts show data through <strong>{activeInn.overs} ov</strong> ({activeInn.runs}/
+            {activeInn.wickets}). Live score is {view.overs} ov ({view.runs}/{view.wickets}).
+          </span>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="rounded-lg border border-warn/60 bg-surface px-2.5 py-1 text-[11px] font-bold text-ink hover:border-accent"
+            >
+              Refresh
+            </button>
+          )}
+        </div>
+      )}
       <div
         className={
           compact

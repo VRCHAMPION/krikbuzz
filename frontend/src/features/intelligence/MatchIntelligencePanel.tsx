@@ -132,7 +132,7 @@ function dedupeSentences(raw: string): string {
   return kept.join(' ');
 }
 
-/** Filters redundant recap lines so the score isn't repeated verbatim across title, body, and bullet 1. */
+/** Filters redundant recap lines so the score or result isn't repeated verbatim across title, body, and bullet 1. */
 function deduplicateRecap(
   headline: string,
   summary: string | null | undefined,
@@ -140,7 +140,17 @@ function deduplicateRecap(
 ) {
   const hlNorm = normalizeForDedup(headline);
   const hlScore = scoreSignature(headline);
-  const cleanedSummary = summary ? dedupeSentences(summary) : '';
+  let cleanedSummary = summary ? dedupeSentences(summary) : '';
+  if (cleanedSummary && hlNorm) {
+    // Strip a leading sentence identical to the headline (e.g. "Indus Monsoons won by 7 runs. Indus Monsoons 121/5...")
+    const sentences = cleanedSummary
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (sentences.length > 1 && normalizeForDedup(sentences[0]!) === hlNorm) {
+      cleanedSummary = sentences.slice(1).join(' ');
+    }
+  }
   const sumNorm = cleanedSummary ? normalizeForDedup(cleanedSummary) : '';
   const showSummary = Boolean(
     cleanedSummary &&
@@ -730,7 +740,11 @@ export function ChaseAndPhasesCard({ data }: { data: MatchIntelligenceResponse |
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-ink-2">{chase.observation}</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-2">
+            {chase.status !== 'in_progress' && data.recap?.resultText
+              ? `${data.recap.resultText}. Target was ${chase.target} (${chase.battingTeam} finished on ${chase.runs}/${chase.wickets} in ${chase.overs} ov).`
+              : chase.observation}
+          </p>
           {chase.crrProjectedScore !== null && (
             <p className="mt-1 text-[11px] text-muted tabular-nums">
               Current-rate projection: {chase.crrProjectedScore} ({chase.projectedNote})
@@ -992,24 +1006,61 @@ export function CatchMeUpDialog({
 
           {catchUpData && !catchUpLoading && (
             <div className="space-y-3" aria-live="polite">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-muted">
+                <span>{catchUpData.rangeLabel}</span>
+                <span className="tabular-nums">
+                  {catchUpData.deliveries} deliver{catchUpData.deliveries === 1 ? 'y' : 'ies'}
+                  {catchUpData.blocks.length > 0
+                    ? ` · Through ${Math.floor(catchUpData.blocks[catchUpData.blocks.length - 1]!.legalBalls / 6)}.${catchUpData.blocks[catchUpData.blocks.length - 1]!.legalBalls % 6} ov window`
+                    : ` · Ball #${catchUpData.asOfSeq}`}
+                </span>
+              </div>
+
               <p className="rounded-xl border border-accent/25 bg-accent-soft/40 p-3 text-sm leading-relaxed text-ink">
                 {catchUpData.narrative}
               </p>
 
               {catchUpData.blocks.length > 0 && (
-                <div className="flex flex-wrap gap-2">
+                <div className="space-y-2">
                   {catchUpData.blocks.map((blk) => (
                     <div
                       key={`${blk.innings}-${blk.fromSeq}`}
-                      className="rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs tabular-nums"
+                      className="rounded-xl border border-line bg-surface-2 p-3 text-xs tabular-nums"
                     >
-                      <span className="font-bold text-ink">
-                        Inn {blk.innings}: {blk.fromScore} → {blk.toScore}
-                      </span>
-                      <p className="text-ink-2">
-                        +{blk.runsAdded} runs · {blk.wicketsLost} wkt · {blk.fours}×4 · {blk.sixes}
-                        ×6
-                      </p>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="font-bold text-ink">
+                          Inn {blk.innings} · {blk.team}
+                        </span>
+                        <span className="font-display text-xl font-extrabold text-accent">
+                          {blk.fromScore} → {blk.toScore}
+                        </span>
+                      </div>
+                      <div className="mt-2 grid grid-cols-4 gap-1.5 text-center">
+                        <div className="rounded-lg bg-surface px-2 py-1.5 border border-line">
+                          <p className="font-display text-base font-extrabold text-ink">
+                            +{blk.runsAdded}
+                          </p>
+                          <p className="text-[10px] font-semibold text-muted uppercase">Runs</p>
+                        </div>
+                        <div className="rounded-lg bg-surface px-2 py-1.5 border border-line">
+                          <p className="font-display text-base font-extrabold text-wicket">
+                            {blk.wicketsLost}
+                          </p>
+                          <p className="text-[10px] font-semibold text-muted uppercase">Wkts</p>
+                        </div>
+                        <div className="rounded-lg bg-surface px-2 py-1.5 border border-line">
+                          <p className="font-display text-base font-extrabold text-four">
+                            {blk.fours}
+                          </p>
+                          <p className="text-[10px] font-semibold text-muted uppercase">4s</p>
+                        </div>
+                        <div className="rounded-lg bg-surface px-2 py-1.5 border border-line">
+                          <p className="font-display text-base font-extrabold text-six">
+                            {blk.sixes}
+                          </p>
+                          <p className="text-[10px] font-semibold text-muted uppercase">6s</p>
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>

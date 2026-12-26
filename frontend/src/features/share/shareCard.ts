@@ -24,6 +24,8 @@ export interface ShareSnapshot {
   resultText: string | null;
   topBatterLine: string | null;
   topBowlerLine: string | null;
+  runRateLine: string | null;
+  contextLine: string | null;
   lastApplied: number;
   capturedAtLabel: string;
   domainLabel: string;
@@ -84,6 +86,13 @@ export function captureShareSnapshot(view: LiveView, domainLabel?: string): Shar
       topBowl && (topBowl.wickets > 0 || topBowl.runs > 0)
         ? `${topBowl.name}  ${topBowl.wickets}/${topBowl.runs} (${topBowl.overs})`
         : null,
+    runRateLine: view.runRate !== null ? `CRR ${view.runRate.toFixed(2)}` : null,
+    contextLine:
+      view.target !== null
+        ? `Target ${view.target}`
+        : view.partnership
+          ? `P'ship ${view.partnership.runs} (${view.partnership.balls})`
+          : `Innings ${view.innings}`,
     lastApplied: view.lastApplied,
     capturedAtLabel: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
     domainLabel: host,
@@ -230,23 +239,26 @@ export function renderShareCardCanvas(
 
   // Match title & score card block
   const cardY = pad + 88;
-  const cardH = format === 'landscape' ? 326 : 540;
+  const cardH = format === 'landscape' ? 326 : 520;
   roundRect(ctx, pad, cardY, width - pad * 2, cardH, 28);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
   ctx.fill();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Helper to draw stylized geometric shield crest for both teams
+  // Authentic geometric team crest shields echoing TeamCrest.tsx motifs (zero external fetches).
   const drawShieldCrest = (
     cx: number,
     cy: number,
     r: number,
+    teamId: string,
     color: string,
+    accent: string,
     rim: string,
     code: string,
   ) => {
+    ctx.save();
     ctx.beginPath();
     ctx.moveTo(cx, cy - r);
     ctx.lineTo(cx + r * 0.88, cy - r * 0.62);
@@ -260,25 +272,98 @@ export function renderShareCardCanvas(
     ctx.strokeStyle = rim;
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = `800 ${Math.round(r * 0.56)}px "Barlow Condensed", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(code.slice(0, 3).toUpperCase(), cx, cy + 2);
-    ctx.textAlign = 'left';
+
+    const s = r / 30;
+    if (teamId === 'mon') {
+      // Monsoon lightning + wave
+      ctx.beginPath();
+      ctx.moveTo(cx + 3 * s, cy - 16 * s);
+      ctx.lineTo(cx - 8 * s, cy + 1 * s);
+      ctx.lineTo(cx + 1 * s, cy + 1 * s);
+      ctx.lineTo(cx - 3 * s, cy + 13 * s);
+      ctx.lineTo(cx + 9 * s, cy - 4 * s);
+      ctx.lineTo(cx + 1 * s, cy - 4 * s);
+      ctx.closePath();
+      ctx.fillStyle = accent;
+      ctx.fill();
+    } else if (teamId === 'fal') {
+      // Falcon geometric wings
+      ctx.beginPath();
+      ctx.moveTo(cx - 16 * s, cy - 7 * s);
+      ctx.lineTo(cx - 4 * s, cy - 2 * s);
+      ctx.lineTo(cx, cy - 9 * s);
+      ctx.lineTo(cx + 4 * s, cy - 2 * s);
+      ctx.lineTo(cx + 16 * s, cy - 7 * s);
+      ctx.lineTo(cx + 9 * s, cy + 3 * s);
+      ctx.lineTo(cx, cy + 13 * s);
+      ctx.lineTo(cx - 9 * s, cy + 3 * s);
+      ctx.closePath();
+      ctx.fillStyle = '#FFF7ED';
+      ctx.fill();
+    } else if (teamId === 'cap') {
+      // Coastal strike chevrons
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 4 * s;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 11 * s, cy - 4 * s);
+      ctx.lineTo(cx, cy - 12 * s);
+      ctx.lineTo(cx + 11 * s, cy - 4 * s);
+      ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(cx - 11 * s, cy + 6 * s);
+      ctx.lineTo(cx, cy - 2 * s);
+      ctx.lineTo(cx + 11 * s, cy + 6 * s);
+      ctx.stroke();
+    } else if (teamId === 'tha') {
+      // Royal crown
+      ctx.beginPath();
+      ctx.moveTo(cx - 13 * s, cy + 8 * s);
+      ctx.lineTo(cx - 11 * s, cy - 7 * s);
+      ctx.lineTo(cx - 4 * s, cy - 1 * s);
+      ctx.lineTo(cx, cy - 12 * s);
+      ctx.lineTo(cx + 4 * s, cy - 1 * s);
+      ctx.lineTo(cx + 11 * s, cy - 7 * s);
+      ctx.lineTo(cx + 13 * s, cy + 8 * s);
+      ctx.closePath();
+      ctx.fillStyle = accent;
+      ctx.fill();
+      ctx.fillStyle = '#FFFBEB';
+      ctx.fillRect(cx - 13 * s, cy + 10 * s, 26 * s, 3.5 * s);
+    } else {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `800 ${Math.round(r * 0.56)}px "Barlow Condensed", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(code.slice(0, 3).toUpperCase(), cx, cy + 2);
+    }
+    ctx.restore();
   };
 
   // Batting crest + opponent crest paired neatly
-  const crestCx = pad + 82;
-  const crestCy = cardY + 88;
-  drawShieldCrest(crestCx, crestCy, 40, palette.primary, '#C8F53B', snap.battingTeamCode);
+  const crestCx = pad + 84;
+  const crestCy = cardY + 90;
+  drawShieldCrest(
+    crestCx,
+    crestCy,
+    format === 'square' ? 46 : 40,
+    snap.battingTeamId,
+    palette.primary,
+    palette.accent,
+    '#C8F53B',
+    snap.battingTeamCode,
+  );
   if (snap.opponentCode !== snap.battingTeamCode || snap.opponentId !== snap.battingTeamId) {
-    const oppCx = width - pad - 82;
+    const oppCx = width - pad - 84;
     drawShieldCrest(
       oppCx,
       crestCy,
-      34,
+      format === 'square' ? 40 : 34,
+      snap.opponentId,
       oppPalette.primary,
+      oppPalette.accent,
       'rgba(255,255,255,0.65)',
       snap.opponentCode,
     );
@@ -286,66 +371,99 @@ export function renderShareCardCanvas(
 
   // Team name & vs opponent
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 36px "Plus Jakarta Sans Variable", sans-serif';
-  ctx.fillText(fitText(ctx, snap.battingTeamName, width - pad * 2 - 280), pad + 142, cardY + 72);
+  ctx.font =
+    format === 'square'
+      ? '800 40px "Plus Jakarta Sans Variable", sans-serif'
+      : '800 36px "Plus Jakarta Sans Variable", sans-serif';
+  ctx.fillText(fitText(ctx, snap.battingTeamName, width - pad * 2 - 295), pad + 150, cardY + 72);
   ctx.fillStyle = '#A8B9D6';
-  ctx.font = '600 21px "Plus Jakarta Sans Variable", sans-serif';
+  ctx.font = '600 22px "Plus Jakarta Sans Variable", sans-serif';
   ctx.fillText(
     fitText(
       ctx,
       `vs ${snap.opponentName} · Match ${snap.cycle} · Inn ${snap.innings}`,
-      width - pad * 2 - 280,
+      width - pad * 2 - 295,
     ),
-    pad + 142,
-    cardY + 108,
+    pad + 150,
+    cardY + 112,
   );
 
   // Huge broadcast score
-  const scoreY = format === 'landscape' ? cardY + 206 : cardY + 246;
+  const scoreY = format === 'landscape' ? cardY + 206 : cardY + 286;
   ctx.fillStyle = '#FFFFFF';
   ctx.font =
     format === 'landscape'
       ? '800 132px "Barlow Condensed", sans-serif'
-      : '800 156px "Barlow Condensed", sans-serif';
+      : '800 192px "Barlow Condensed", sans-serif';
   const scoreStr = `${snap.runs}/${snap.wickets}`;
   ctx.fillText(scoreStr, pad + 44, scoreY);
   const sw = ctx.measureText(scoreStr).width;
   ctx.fillStyle = '#C8F53B';
-  ctx.font = '700 38px "Barlow Condensed", sans-serif';
-  ctx.fillText(`(${snap.overs} ov)`, pad + 64 + sw, scoreY + 18);
+  ctx.font =
+    format === 'landscape'
+      ? '700 38px "Barlow Condensed", sans-serif'
+      : '700 48px "Barlow Condensed", sans-serif';
+  ctx.fillText(`(${snap.overs} ov)`, pad + 64 + sw, scoreY + (format === 'square' ? 28 : 18));
 
-  // Status / result line
-  const statusY = format === 'landscape' ? cardY + 278 : cardY + 356;
-  ctx.fillStyle = snap.resultText ? '#C8F53B' : '#DCE7FF';
-  ctx.font = '700 25px "Plus Jakarta Sans Variable", sans-serif';
-  ctx.fillText(fitText(ctx, snap.statusLine, width - pad * 2 - 88), pad + 44, statusY);
+  // Status / result banner pill inside square card or clean line on landscape
+  if (format === 'square') {
+    roundRect(ctx, pad + 44, cardY + 408, width - pad * 2 - 88, 64, 16);
+    ctx.fillStyle = snap.resultText ? 'rgba(200, 245, 59, 0.14)' : 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
+    ctx.strokeStyle = snap.resultText ? 'rgba(200, 245, 59, 0.45)' : 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = snap.resultText ? '#C8F53B' : '#FFFFFF';
+    ctx.font = '700 26px "Plus Jakarta Sans Variable", sans-serif';
+    ctx.fillText(fitText(ctx, snap.statusLine, width - pad * 2 - 132), pad + 68, cardY + 441);
 
-  // Performers strip (square has generous vertical room; landscape places below)
-  if (format === 'square' && (snap.topBatterLine || snap.topBowlerLine)) {
-    let py = cardY + 412;
-    ctx.font = '600 24px sans-serif';
-    if (snap.topBatterLine) {
-      ctx.fillStyle = '#9FB1D4';
-      ctx.fillText('TOP BATTER', pad + 44, py);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(fitText(ctx, snap.topBatterLine, width - pad * 2 - 260), pad + 220, py);
-      py += 46;
+    // Balanced 2×2 stat cards filling the lower half of the 1080×1080 square card cleanly!
+    const gridY = cardY + cardH + 28;
+    const gap = 20;
+    const cellW = (width - pad * 2 - gap) / 2;
+    const cellH = 122;
+    const tiles = [
+      { label: 'TOP BATTER', value: snap.topBatterLine ?? 'Innings underway' },
+      { label: 'TOP BOWLER', value: snap.topBowlerLine ?? 'Awaiting wicket' },
+      { label: 'SCORING RATE', value: snap.runRateLine ?? 'CRR –' },
+      { label: 'MATCH CONTEXT', value: snap.contextLine ?? `Match #${snap.cycle}` },
+    ];
+    tiles.forEach((tile, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const tx = pad + col * (cellW + gap);
+      const ty = gridY + row * (cellH + gap);
+      roundRect(ctx, tx, ty, cellW, cellH, 20);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#8FA3C8';
+      ctx.font = '700 16px "Plus Jakarta Sans Variable", sans-serif';
+      ctx.fillText(tile.label, tx + 26, ty + 38);
+
+      ctx.fillStyle = i === 2 ? '#C8F53B' : '#FFFFFF';
+      ctx.font = '700 26px "Plus Jakarta Sans Variable", sans-serif';
+      ctx.fillText(fitText(ctx, tile.value, cellW - 52), tx + 26, ty + 82);
+    });
+  } else {
+    const statusY = cardY + 278;
+    ctx.fillStyle = snap.resultText ? '#C8F53B' : '#DCE7FF';
+    ctx.font = '700 25px "Plus Jakarta Sans Variable", sans-serif';
+    ctx.fillText(fitText(ctx, snap.statusLine, width - pad * 2 - 88), pad + 44, statusY);
+
+    if (snap.topBatterLine || snap.topBowlerLine) {
+      const infoY = cardY + cardH + 46;
+      ctx.font = '600 22px "Plus Jakarta Sans Variable", sans-serif';
+      const pieces = [
+        snap.topBatterLine ? `Bat: ${snap.topBatterLine}` : '',
+        snap.topBowlerLine ? `Bowl: ${snap.topBowlerLine}` : '',
+      ].filter(Boolean);
+      ctx.fillStyle = '#DCE7FF';
+      ctx.fillText(fitText(ctx, pieces.join('   •   '), width - pad * 2), pad, infoY);
     }
-    if (snap.topBowlerLine) {
-      ctx.fillStyle = '#9FB1D4';
-      ctx.fillText('BOWLING', pad + 44, py);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(fitText(ctx, snap.topBowlerLine, width - pad * 2 - 260), pad + 220, py);
-    }
-  } else if (format === 'landscape' && (snap.topBatterLine || snap.topBowlerLine)) {
-    const infoY = cardY + cardH + 46;
-    ctx.font = '600 22px sans-serif';
-    const pieces = [
-      snap.topBatterLine ? `Bat: ${snap.topBatterLine}` : '',
-      snap.topBowlerLine ? `Bowl: ${snap.topBowlerLine}` : '',
-    ].filter(Boolean);
-    ctx.fillStyle = '#DCE7FF';
-    ctx.fillText(fitText(ctx, pieces.join('   •   '), width - pad * 2), pad, infoY);
   }
 
   // Footer: timestamp, ball ref, domain
