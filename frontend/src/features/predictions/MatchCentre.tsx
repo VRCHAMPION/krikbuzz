@@ -36,12 +36,8 @@ import { DeliveryTimeline } from '@/features/live/DeliveryTimeline';
 import { FullScorecard } from '@/features/live/FullScorecard';
 import { HeroScoreboard, type LiveEventFlash } from '@/features/live/HeroScoreboard';
 import { CurrentPartnershipCard, MatchLeadersCard } from '@/features/live/MatchSidebarWidgets';
-import {
-  NotificationSettingsDialog,
-  NotificationToasts,
-} from '@/features/notifications/NotificationSettingsDialog';
+import { NotificationToasts } from '@/features/notifications/NotificationToasts';
 import { useNotifications } from '@/features/notifications/useNotifications';
-import { ShareScorecardDialog } from '@/features/share/ShareScorecardDialog';
 import type { ChatEvent } from '@/lib/api/chat';
 import type { InningsSummaryEvent } from '@/lib/api/intelligence';
 import { useAuth } from '@/lib/auth/useAuth';
@@ -55,6 +51,16 @@ import { useClearPrivatePredictionCache, useSettlementFeedback } from './usePred
 
 const MatchAnalytics = lazy(() =>
   import('@/features/live/MatchAnalytics').then((m) => ({ default: m.MatchAnalytics })),
+);
+const ShareScorecardDialog = lazy(() =>
+  import('@/features/share/ShareScorecardDialog').then((m) => ({
+    default: m.ShareScorecardDialog,
+  })),
+);
+const NotificationSettingsDialog = lazy(() =>
+  import('@/features/notifications/NotificationSettingsDialog').then((m) => ({
+    default: m.NotificationSettingsDialog,
+  })),
 );
 
 type DesktopTab = 'overview' | 'commentary' | 'scorecard' | 'stats' | 'predict' | 'chat' | 'ask';
@@ -116,7 +122,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   const chatBridgeRef = useRef<FanChatBridge | null>(null);
   const heroWrapRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const lastFlashedSeqRef = useRef(0);
+  const lastFlashedKeyRef = useRef<{ cycle: number; seq: number } | null>(null);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const feedback = useSettlementFeedback(matchId, cycleRef);
@@ -188,18 +194,30 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
     chatBridgeRef.current?.onReconnect();
   }, [feedback]);
 
+  const clearEventFlash = useCallback(() => {
+    if (flashTimerRef.current) {
+      clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = null;
+    }
+    setLatestEvent(null);
+  }, []);
+
   const onLiveBall = useCallback(
     (ball: Ball, nextView: LiveView, isReplay: boolean) => {
       notifications.notifyLiveBall(ball, {
         battingTeamName: nextView.battingTeam.name,
         isReplay,
       });
-      if (isReplay || ball.seq <= lastFlashedSeqRef.current) return;
-      lastFlashedSeqRef.current = ball.seq;
+      if (isReplay) return;
+      const prev = lastFlashedKeyRef.current;
+      if (prev && prev.cycle > ball.cycle) return;
+      if (prev && prev.cycle === ball.cycle && ball.seq <= prev.seq) return;
+      lastFlashedKeyRef.current = { cycle: ball.cycle, seq: ball.seq };
 
       let flash: LiveEventFlash | null = null;
       if (ball.wicket) {
         flash = {
+          cycle: ball.cycle,
           seq: ball.seq,
           kind: 'wicket',
           title: 'Wicket',
@@ -207,6 +225,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
         };
       } else if (ball.boundary === 6) {
         flash = {
+          cycle: ball.cycle,
           seq: ball.seq,
           kind: 'six',
           title: 'Six!',
@@ -214,6 +233,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
         };
       } else if (ball.boundary === 4) {
         flash = {
+          cycle: ball.cycle,
           seq: ball.seq,
           kind: 'four',
           title: 'Four',
@@ -225,11 +245,16 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
         setLatestEvent(flash);
         if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
         flashTimerRef.current = setTimeout(() => {
-          setLatestEvent((curr) => (curr?.seq === flash.seq ? null : curr));
-        }, 3200);
+          setLatestEvent((curr) =>
+            curr && curr.cycle === flash.cycle && curr.seq === flash.seq ? null : curr,
+          );
+        }, 2600);
+      } else {
+        // Any subsequent non-boundary, non-wicket authoritative delivery clears obsolete event badges.
+        clearEventFlash();
       }
     },
-    [notifications],
+    [clearEventFlash, notifications],
   );
 
   const {
@@ -288,9 +313,28 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
     setTimeout(() => setOfflineClearedMsg(null), 3000);
   };
 
+  const effectiveConnection: Connection = isOfflineSnapshot ? 'offline' : connection;
+  const isPredictionLive = effectiveConnection === 'live';
+
+  // Keep event flash key synced on match transitions without synchronous setState in effects.
   useEffect(() => {
-    if (view) cycleRef.current = view.cycle;
+    const prevCycle = cycleRef.current;
+    if (view) {
+      if (prevCycle !== null && view.cycle !== prevCycle) {
+        lastFlashedKeyRef.current = null;
+        if (flashTimerRef.current) {
+          clearTimeout(flashTimerRef.current);
+          flashTimerRef.current = null;
+        }
+      }
+      cycleRef.current = view.cycle;
+    }
   }, [view]);
+
+  const visibleEvent =
+    effectiveConnection === 'live' && view && latestEvent && latestEvent.cycle === view.cycle
+      ? latestEvent
+      : null;
 
   useEffect(() => {
     const el = heroWrapRef.current;
@@ -408,7 +452,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   const showOfflineBanner = connection === 'offline' || isOfflineSnapshot;
 
   return (
-    <div className="mx-auto max-w-[1380px] px-3 pt-2.5 pb-24 sm:px-5 sm:pt-3.5 lg:px-6 lg:pb-12">
+    <div className="mx-auto max-w-[1380px] scroll-pb-28 px-3 pt-2.5 pb-28 sm:px-5 sm:pt-3.5 lg:px-6 lg:pb-12">
       {/* Sticky mobile mini-scorebar revealed once hero scrolls away */}
       {showMiniBar && view && (
         <div
@@ -423,20 +467,24 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
             <span className="font-normal text-hero-muted">({view.overs} ov)</span>
           </span>
           <span className="inline-flex items-center gap-1.5 font-bold tracking-wider text-hero-muted uppercase">
-            <span className={`h-2 w-2 rounded-full ${MINI_DOT[connection]}`} aria-hidden="true" />
-            {connection === 'live' ? 'Live' : connection}
+            <span
+              className={`h-2 w-2 rounded-full ${MINI_DOT[effectiveConnection]}`}
+              aria-hidden="true"
+            />
+            {effectiveConnection === 'live' ? 'Live' : effectiveConnection}
           </span>
         </div>
       )}
 
-      {/* Full-width Broadcast Hero Scoreboard */}
+      {/* Full-width Broadcast Hero Scoreboard (compact bar on secondary tabs) */}
       <div ref={heroWrapRef}>
         <HeroScoreboard
           view={view}
-          connection={isOfflineSnapshot ? 'offline' : connection}
+          connection={effectiveConnection}
           error={error}
-          latestEvent={latestEvent}
+          latestEvent={visibleEvent}
           showOfflineNote={false}
+          compact={desktopTab !== 'overview' && !isViewingHistory}
         />
       </div>
 
@@ -674,7 +722,11 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
                 <ChaseAndPhasesCard data={intel.data} />
                 <IntelligenceHighlights data={intel.data} onSelectSeq={jumpToSeqs} />
                 <Suspense fallback={<AnalyticsFallback />}>
-                  <MatchAnalytics view={view} showPhaseBreakdown={false} />
+                  <MatchAnalytics
+                    view={view}
+                    showPhaseBreakdown={false}
+                    onRefresh={refreshSnapshot}
+                  />
                 </Suspense>
               </div>
             </div>
@@ -687,7 +739,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
                 <PredictionPanel
                   matchId={matchId}
                   view={view}
-                  connection={connection}
+                  connection={effectiveConnection}
                   onRefreshSnapshot={refreshSnapshot}
                   notice={feedback.notice}
                   onDismissNotice={feedback.dismissNotice}
@@ -706,7 +758,11 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
               !isViewingHistory && isChatDesktop,
             )}
           >
-            <FanChatPanel matchId={matchId} connection={connection} bridgeRef={chatBridgeRef} />
+            <FanChatPanel
+              matchId={matchId}
+              connection={effectiveConnection}
+              bridgeRef={chatBridgeRef}
+            />
           </div>
 
           {/* Ask the Match — always mounted to retain session question history */}
@@ -716,7 +772,11 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
               !isViewingHistory && isAskDesktop,
             )}
           >
-            <AskMatchPanel matchId={matchId} view={view} offline={connection === 'offline'} />
+            <AskMatchPanel
+              matchId={matchId}
+              view={view}
+              offline={effectiveConnection === 'offline'}
+            />
           </div>
         </div>
 
@@ -741,7 +801,8 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
             {isOverviewDesktop &&
               view &&
               view.predictionWindow?.nextOpenOver !== null &&
-              view.predictionWindow?.nextOpenOver !== undefined && (
+              view.predictionWindow?.nextOpenOver !== undefined &&
+              (isPredictionLive ? (
                 <div className="hidden items-center justify-between gap-3 rounded-2xl border border-predict/35 bg-predict-bg/55 p-4 shadow-xs lg:flex">
                   <div>
                     <p className="text-[11px] font-bold tracking-wider text-predict uppercase">
@@ -759,7 +820,23 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
                     Predict
                   </button>
                 </div>
-              )}
+              ) : (
+                <div
+                  role="status"
+                  className="hidden items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2 p-4 text-xs lg:flex"
+                >
+                  <div>
+                    <p className="text-[11px] font-bold tracking-wider text-muted uppercase">
+                      Predictions paused
+                    </p>
+                    <p className="mt-0.5 font-medium text-ink-2">
+                      {effectiveConnection === 'offline'
+                        ? 'Reconnect to check live prediction eligibility.'
+                        : 'Reconnecting to verify the current over…'}
+                    </p>
+                  </div>
+                </div>
+              ))}
 
             {isOverviewDesktop && view && (
               <div className="hidden space-y-4 lg:block">
@@ -774,7 +851,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
             >
               <LeaderboardPanel
                 matchId={matchId}
-                onPredictClick={isOverviewDesktop ? goToPredict : undefined}
+                onPredictClick={isOverviewDesktop && isPredictionLive ? goToPredict : undefined}
                 previewLimit={isOverviewDesktop ? 5 : undefined}
                 onViewAll={isOverviewDesktop ? goToPredict : undefined}
               />
@@ -872,13 +949,25 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
       </nav>
 
       <CatchMeUpDialog intel={intel} onSelectSeq={jumpToSeqs} />
-      <ShareScorecardDialog open={shareOpen} onClose={() => setShareOpen(false)} liveView={view} />
-      <NotificationSettingsDialog
-        open={notifOpen}
-        onClose={() => setNotifOpen(false)}
-        controller={notifications}
-        onClearOffline={handleClearOffline}
-      />
+      {shareOpen && (
+        <Suspense fallback={null}>
+          <ShareScorecardDialog
+            open={shareOpen}
+            onClose={() => setShareOpen(false)}
+            liveView={view}
+          />
+        </Suspense>
+      )}
+      {notifOpen && (
+        <Suspense fallback={null}>
+          <NotificationSettingsDialog
+            open={notifOpen}
+            onClose={() => setNotifOpen(false)}
+            controller={notifications}
+            onClearOffline={handleClearOffline}
+          />
+        </Suspense>
+      )}
       <NotificationToasts toasts={notifications.toasts} onDismiss={notifications.dismissToast} />
     </div>
   );

@@ -129,11 +129,16 @@ export interface RecentBall {
   isLegal?: boolean;
   text: string;
   extraType?: string;
+  extraRuns?: number;
+  runsOffBat?: number;
   totalRuns?: number;
   boundaryKind?: number | null;
   wicket: boolean;
+  wicketKind?: string | null;
+  playerOutName?: string | null;
   boundary: boolean;
   wicketText?: string | null;
+  inningsEnd?: string | null;
   bowlerName?: string;
   batterName?: string;
   scoreAfterText?: string;
@@ -536,6 +541,7 @@ export function viewFromSnapshot(s: Snapshot): LiveView {
       isLegal: r.isLegal,
       text: deliveryText(r),
       extraType: r.extraType,
+      runsOffBat: r.runsOffBat,
       totalRuns: r.totalRuns,
       boundaryKind: r.boundary,
       wicket: r.wicket,
@@ -718,11 +724,16 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
       wicket: ball.wicket !== null,
     }),
     extraType: ball.extras.type,
+    extraRuns: ball.extras.runs,
+    runsOffBat: ball.runsOffBat,
     totalRuns: ball.totalRuns,
     boundaryKind: ball.boundary,
     wicket: ball.wicket !== null,
+    wicketKind: ball.wicket?.kind ?? null,
+    playerOutName: ball.wicket?.playerOut?.name ?? null,
     boundary: ball.boundary !== null,
     wicketText: ball.wicket?.text ?? null,
+    inningsEnd: ball.inningsEnd,
     bowlerName: ball.bowler.name,
     batterName: ball.batter?.name ?? ball.crease.striker?.name,
     scoreAfterText: `${ball.scoreAfter.runs}/${ball.scoreAfter.wickets}`,
@@ -761,7 +772,15 @@ export function applyBall(view: LiveView, ball: Ball): { view: LiveView; outcome
                     .filter((p): p is BatterFigures => p !== null)
                     .map((p) => ({ id: p.id, name: p.name })),
           }
-        : view.partnership;
+        : inningsChanged
+          ? {
+              runs: ball.totalRuns,
+              balls: ball.isLegal ? 1 : 0,
+              batters: [ball.crease.striker, ball.crease.nonStriker]
+                .filter((p): p is BatterFigures => p !== null)
+                .map((p) => ({ id: p.id, name: p.name })),
+            }
+          : view.partnership;
   let scorecard = cycleChanged ? undefined : view.scorecard;
   let scorecardSeq = cycleChanged ? undefined : view.scorecardSeq;
   if (scorecard && scorecardSeq === view.lastApplied) {

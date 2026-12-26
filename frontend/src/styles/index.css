@@ -196,8 +196,8 @@ body {
 
 @keyframes kb-ball-in {
   0% {
-    opacity: 0;
-    transform: translateY(5px) scale(0.93);
+    opacity: 0.55;
+    transform: translateY(4px) scale(0.94);
   }
   100% {
     opacity: 1;

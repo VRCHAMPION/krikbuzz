@@ -71,11 +71,11 @@ export function PredictionPanel({
     null;
 
   const isClosed = target === null || targetOver === null;
-  const isOffline = connection === 'offline';
+  const isDisconnected = connection !== 'live';
   const canSubmit =
     isAuthenticated &&
     !isClosed &&
-    !isOffline &&
+    !isDisconnected &&
     !existingPrediction &&
     selected !== null &&
     !submit.isPending &&
@@ -135,8 +135,15 @@ export function PredictionPanel({
           <h2 id="predict-title" className="text-sm font-bold tracking-tight text-ink">
             Over Prediction
           </h2>
-          {view && !isClosed && targetOver !== null && (
+          {view && !isClosed && !isDisconnected && targetOver !== null && (
             <p className="text-xs font-medium text-ink-2">How many runs in Over {targetOver}?</p>
+          )}
+          {view && isDisconnected && (
+            <p className="text-xs font-medium text-warn">
+              {connection === 'offline'
+                ? 'Offline — predictions paused'
+                : 'Reconnecting — checking live window'}
+            </p>
           )}
         </div>
         <span className="rounded-full border border-predict/30 bg-predict-bg px-2.5 py-0.5 text-[11px] font-bold text-predict">
@@ -179,9 +186,41 @@ export function PredictionPanel({
           </div>
         )}
 
-        {!view && <p className="text-sm text-muted">Loading prediction window…</p>}
+        {!view && isDisconnected && (
+          <div
+            role="status"
+            className="rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-xs text-ink"
+          >
+            <p className="font-bold text-warn">Live connection required</p>
+            <p className="mt-0.5 text-ink-2">
+              Reconnect to check whether an over prediction is currently open.
+            </p>
+          </div>
+        )}
 
-        {view && isClosed && (
+        {!view && !isDisconnected && (
+          <p className="text-sm text-muted">Loading prediction window…</p>
+        )}
+
+        {view && isDisconnected && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-3 text-xs text-ink"
+          >
+            <p className="font-bold text-warn">
+              {connection === 'offline'
+                ? 'Predictions unavailable while offline'
+                : 'Reconnecting to verify eligibility…'}
+            </p>
+            <p className="mt-0.5 text-ink-2">
+              A live connection is required to confirm whether an over is open and to submit a
+              prediction. No picks are queued offline.
+            </p>
+          </div>
+        )}
+
+        {view && !isDisconnected && isClosed && (
           <div className="rounded-xl border border-line bg-surface-2 px-3.5 py-3 text-xs text-ink-2">
             <p className="font-semibold text-ink">No eligible over open right now</p>
             <p className="mt-0.5 text-muted">
@@ -190,7 +229,7 @@ export function PredictionPanel({
           </div>
         )}
 
-        {view && !isClosed && targetInnings !== null && targetOver !== null && (
+        {view && !isDisconnected && !isClosed && targetInnings !== null && targetOver !== null && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <p className="font-semibold text-ink">
@@ -202,12 +241,6 @@ export function PredictionPanel({
                 Locks when over {targetOver} begins
               </span>
             </div>
-
-            {isOffline && (
-              <p role="status" className="text-xs font-medium text-warn">
-                Reconnect to submit a prediction.
-              </p>
-            )}
 
             {existingPrediction ? (
               <div
@@ -243,7 +276,7 @@ export function PredictionPanel({
                         type="button"
                         role="radio"
                         aria-checked={isSelected}
-                        disabled={!isAuthenticated || submit.isPending || isOffline}
+                        disabled={!isAuthenticated || submit.isPending || isDisconnected}
                         onClick={() => setSelectedState({ key: windowKey, value: bucket.value })}
                         className={`relative flex min-h-16 flex-col items-center justify-center rounded-xl border px-2 py-2.5 text-center transition disabled:cursor-not-allowed disabled:opacity-65 ${
                           isSelected

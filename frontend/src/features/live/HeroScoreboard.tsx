@@ -12,6 +12,7 @@ const CONN_META: Record<Connection, { text: string; dot: string; tone: string; p
 };
 
 export interface LiveEventFlash {
+  cycle: number;
   seq: number;
   kind: 'four' | 'six' | 'wicket';
   title: string;
@@ -129,6 +130,8 @@ export interface HeroScoreboardProps {
   error: string | null;
   latestEvent?: LiveEventFlash | null;
   showOfflineNote?: boolean;
+  /** Renders a sleek single-row contextual scoreboard on secondary desktop tabs (Chat, Ask, Scorecard, Stats, Predictions). */
+  compact?: boolean;
 }
 
 /**
@@ -142,6 +145,7 @@ export function HeroScoreboard({
   error,
   latestEvent = null,
   showOfflineNote = true,
+  compact = false,
 }: HeroScoreboardProps) {
   const conn = CONN_META[connection];
   const batPalette = view ? getTeamPalette(view.battingTeam.id) : null;
@@ -169,6 +173,94 @@ export function HeroScoreboard({
 
   const flashMeta = latestEvent ? FLASH_STYLES[latestEvent.kind] : null;
 
+  if (compact && view) {
+    return (
+      <section
+        aria-labelledby="live-title"
+        className={`ed-hero relative overflow-hidden text-hero-ink ${flashMeta?.heroClass ?? ''}`}
+      >
+        <StadiumBackdrop
+          leftGlow={batPalette?.heroGlow ?? 'rgba(56, 189, 248, 0.22)'}
+          rightGlow={oppPalette?.heroGlow ?? 'rgba(196, 181, 253, 0.22)'}
+        />
+        {latestEvent && flashMeta && (
+          <div
+            key={`sweep-c-${latestEvent.cycle}-${latestEvent.seq}`}
+            aria-hidden="true"
+            className="kb-sweep-bar pointer-events-none absolute inset-x-0 bottom-0 h-[3px]"
+            style={{ background: flashMeta.sweep }}
+          />
+        )}
+        <div className="relative flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <h1 id="live-title" className="sr-only">
+              T20 · {view.innings === 1 ? '1st Innings' : '2nd Innings'} · Match {view.cycle}
+            </h1>
+            <TeamCrest teamId={view.battingTeam.id} code={view.battingTeam.code} size={38} />
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <span className="text-sm font-bold text-white">{view.battingTeam.code}</span>
+              <p
+                aria-label="Score"
+                className="font-display text-3xl font-extrabold leading-none text-white tabular-nums"
+              >
+                {view.runs}/{view.wickets}
+              </p>
+              <span className="whitespace-nowrap text-xs font-medium text-hero-muted tabular-nums">
+                ({view.overs} ov)
+              </span>
+              {opponentTeam && (
+                <span className="hidden text-xs text-hero-muted xl:inline">
+                  vs {opponentTeam.code}
+                  {prevInn ? ` ${prevInn.runs}/${prevInn.wickets} (${prevInn.overs})` : ''}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <p className="hidden max-w-md truncate text-xs font-semibold text-white/90 lg:block">
+            {situationLine(view)}
+          </p>
+
+          <div className="flex shrink-0 items-center gap-2.5 text-xs tabular-nums">
+            <span className="hidden text-hero-muted sm:inline">
+              CRR <strong className="text-white">{view.runRate?.toFixed(2) ?? '–'}</strong>
+            </span>
+            {view.target !== null && !view.result && (
+              <span className="hidden text-hero-muted sm:inline">
+                RRR <strong className="text-lime">{view.requiredRunRate?.toFixed(2) ?? '–'}</strong>
+              </span>
+            )}
+            {latestEvent && flashMeta && (
+              <span
+                key={`pill-c-${latestEvent.cycle}-${latestEvent.seq}`}
+                aria-live="polite"
+                className={`kb-event-pill inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold tracking-wider uppercase ${flashMeta.pill}`}
+              >
+                {latestEvent.title}
+              </span>
+            )}
+            <span className="hidden rounded border border-white/20 bg-white/8 px-1.5 py-0.5 text-[10px] font-semibold text-hero-ink uppercase sm:inline">
+              Simulated
+            </span>
+            <p
+              role="status"
+              className={`inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase ${conn.tone}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${conn.dot} ${conn.pulse ? 'kb-live-dot' : ''}`}
+              />
+              {conn.text}
+            </p>
+          </div>
+        </div>
+        <span className="sr-only" data-testid="latest-seq">
+          {view.lastApplied}
+        </span>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-labelledby="live-title"
@@ -182,7 +274,7 @@ export function HeroScoreboard({
       {/* Non-blocking boundary/wicket light sweep */}
       {latestEvent && flashMeta && (
         <div
-          key={`sweep-${latestEvent.seq}`}
+          key={`sweep-${latestEvent.cycle}-${latestEvent.seq}`}
           aria-hidden="true"
           className="kb-sweep-bar pointer-events-none absolute inset-x-0 bottom-0 h-[3px]"
           style={{ background: flashMeta.sweep }}
@@ -216,7 +308,7 @@ export function HeroScoreboard({
         <div className="flex shrink-0 items-center gap-2">
           {latestEvent && flashMeta && (
             <span
-              key={`pill-${latestEvent.seq}`}
+              key={`pill-${latestEvent.cycle}-${latestEvent.seq}`}
               aria-live="polite"
               className={`kb-event-pill inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider uppercase shadow-md ${flashMeta.pill}`}
             >
