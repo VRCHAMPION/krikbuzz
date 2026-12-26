@@ -111,6 +111,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
   it('shows prediction window and empty leaderboard to anonymous visitors with one socket', async () => {
     renderCentre(makeAuth(null));
     await waitFor(() => expect(FakeWebSocket.open).toHaveLength(1));
+    act(() => FakeWebSocket.last.emit(replayComplete));
     expect(await screen.findByText(/Innings 1 · Over 7/)).toBeInTheDocument();
     expect(screen.getByText(/Locks when over 7 begins/)).toBeInTheDocument();
     expect(screen.getByText(/Sign in to submit your prediction/i)).toBeInTheDocument();
@@ -147,6 +148,8 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     };
 
     renderCentre(makeAuth(FAN_A));
+    await waitFor(() => expect(FakeWebSocket.open).toHaveLength(1));
+    act(() => FakeWebSocket.last.emit(replayComplete));
     const bucket = await screen.findByRole('radio', { name: /6–10 runs/ });
     await user.click(bucket);
     const submitBtn = screen.getByRole('button', { name: /submit prediction/i });
@@ -189,12 +192,13 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     };
 
     renderCentre(makeAuth(FAN_A));
+    await waitFor(() => expect(FakeWebSocket.open).toHaveLength(1));
+    act(() => FakeWebSocket.last.emit(replayComplete));
     await user.click(await screen.findByRole('radio', { name: /11\+ runs/ }));
     await user.click(screen.getByRole('button', { name: /submit prediction/i }));
     expect(await screen.findByText(/Accepted: 0-5 runs/)).toBeInTheDocument();
 
     // Advance window via ball.predictionWindow (wide/no-ball locking over 7 -> 8)
-    await waitFor(() => expect(FakeWebSocket.open).toHaveLength(1));
     act(() =>
       FakeWebSocket.last.emit(
         ball(11, {
@@ -231,7 +235,7 @@ describe('MatchCentre predictions, leaderboard and history', () => {
         meCalls += 1;
         return new Response(
           JSON.stringify({
-            predictions: meCalls > 1 ? [saved] : [],
+            predictions: posts >= 1 && meCalls >= 1 ? [saved] : [],
             stats: EMPTY_STATS,
           }),
           { status: 200 },
@@ -241,6 +245,8 @@ describe('MatchCentre predictions, leaderboard and history', () => {
     };
 
     renderCentre(makeAuth(FAN_A));
+    await waitFor(() => expect(FakeWebSocket.open).toHaveLength(1));
+    act(() => FakeWebSocket.last.emit(replayComplete));
     await user.click(await screen.findByRole('radio', { name: /11\+ runs/ }));
     await user.click(screen.getByRole('button', { name: /submit prediction/i }));
     expect(await screen.findByText(/Accepted: 11\+ runs/)).toBeInTheDocument();

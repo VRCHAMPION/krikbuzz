@@ -106,7 +106,13 @@ describe('Phase 16 product transformation regressions', () => {
         connection="offline"
         error={null}
         showOfflineNote={false}
-        latestEvent={{ seq: 15, kind: 'wicket', title: 'Wicket', detail: 'Aarav Khanna' }}
+        latestEvent={{
+          cycle: 1,
+          seq: 15,
+          kind: 'wicket',
+          title: 'Wicket',
+          detail: 'Aarav Khanna',
+        }}
       />,
     );
     expect(screen.getByText('Wicket')).toBeInTheDocument();
