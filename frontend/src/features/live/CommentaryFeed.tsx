@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { IconChevronUp } from '@/components/Icons';
 import type { OverByOverPoint, RecentBall } from '@/lib/live/liveState';
 import { tokenClass } from './DeliveryTimeline';
+import { resolveCommentaryDisplay } from './factualCommentary';
 
 export type CommentaryFilter = 'all' | 'wickets' | 'fours' | 'sixes' | 'extras';
 
@@ -350,19 +351,19 @@ export function CommentaryFeed({
                               isWicket || isSix || isFour ? 'font-medium text-ink' : 'text-ink-2'
                             }`}
                           >
-                            {item.commentaryStatus === 'ready' && item.commentary ? (
-                              item.commentary
-                            ) : item.commentaryStatus === 'delayed' ? (
-                              <span className="text-xs text-warn">
-                                Commentary temporarily delayed.
-                              </span>
-                            ) : item.commentaryStatus === 'unavailable' ? (
-                              <span className="text-xs text-muted">
-                                AI commentary unavailable for this delivery.
-                              </span>
-                            ) : (
-                              <span className="text-xs text-muted">Commentary pending…</span>
-                            )}
+                            {(() => {
+                              const resolved = resolveCommentaryDisplay(item);
+                              return (
+                                <>
+                                  <span>{resolved.text}</span>
+                                  {resolved.note && (
+                                    <span className="ml-2 inline-block align-middle rounded border border-line bg-surface-2 px-1.5 py-px text-[10px] font-semibold text-muted">
+                                      {resolved.note}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </p>
                         </div>
                       </li>

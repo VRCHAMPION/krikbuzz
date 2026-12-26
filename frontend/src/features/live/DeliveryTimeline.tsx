@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft } from 'lucide-react';
 import { IconChevronRight } from '@/components/Icons';
 import type { OverByOverPoint, RecentBall } from '@/lib/live/liveState';
+import { resolveCommentaryDisplay } from './factualCommentary';
 
 export function tokenClass(ball: RecentBall): string {
   if (ball.wicket) return 'border-wicket bg-wicket text-white';
@@ -111,24 +113,37 @@ export function DeliveryTimeline({
 }) {
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null);
   const [followingLive, setFollowingLive] = useState(true);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const latestSeq = recent[recent.length - 1]?.seq ?? 0;
 
   const selected = recent.find((b) => b.seq === selectedSeq) ?? null;
   const groups = groupBallsByOver(recent, overByOver, activeInnings);
 
+  const syncScrollFlags = (el: HTMLDivElement) => {
+    const distanceFromRight = el.scrollWidth - el.scrollLeft - el.clientWidth;
+    setFollowingLive(distanceFromRight <= 24);
+    setCanScrollLeft(el.scrollLeft > 8);
+  };
+
   // Pin horizontal scroll to the latest over whenever following live (initial load, new balls, reconnect).
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el || !followingLive) return;
     el.scrollLeft = el.scrollWidth;
+    setCanScrollLeft(el.scrollLeft > 8);
   }, [latestSeq, groups.length, followingLive]);
 
   const handleScroll = () => {
     const el = scrollerRef.current;
     if (!el) return;
-    const distanceFromRight = el.scrollWidth - el.scrollLeft - el.clientWidth;
-    setFollowingLive(distanceFromRight <= 24);
+    syncScrollFlags(el);
+  };
+
+  const scrollByAmount = (delta: number) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: 'smooth' });
   };
 
   const jumpToLive = () => {
@@ -142,7 +157,34 @@ export function DeliveryTimeline({
   return (
     <section aria-label="Recent delivery timeline" className="ed-card p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-bold tracking-tight text-ink">Over-by-over timeline</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-bold tracking-tight text-ink">Over-by-over timeline</h2>
+          {groups.length > 1 && (
+            <div
+              className="inline-flex items-center gap-0.5 sm:hidden"
+              aria-hidden={!canScrollLeft && followingLive}
+            >
+              <button
+                type="button"
+                disabled={!canScrollLeft}
+                onClick={() => scrollByAmount(-210)}
+                aria-label="Scroll to earlier overs"
+                className="grid h-6 w-6 place-items-center rounded-md border border-line bg-surface-2 text-ink-2 disabled:opacity-35"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={followingLive}
+                onClick={() => scrollByAmount(210)}
+                aria-label="Scroll to later overs"
+                className="grid h-6 w-6 place-items-center rounded-md border border-line bg-surface-2 text-ink-2 disabled:opacity-35"
+              >
+                <IconChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
         {!followingLive ? (
           <button
             type="button"
@@ -160,74 +202,91 @@ export function DeliveryTimeline({
       {recent.length === 0 ? (
         <p className="mt-3 text-xs text-muted">Waiting for the first delivery…</p>
       ) : (
-        <div
-          ref={scrollerRef}
-          onScroll={handleScroll}
-          // Keyboard focusable scrollable container for WCAG 2.2 AA scrollable-region-focusable
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          role="region"
-          aria-label="Recent deliveries grouped by over"
-          className="no-scrollbar mt-3 flex gap-2.5 overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-focus"
-        >
-          {groups.map((group, groupIdx) => {
-            const isLatestLive = groupIdx === groups.length - 1 && !group.complete;
-            const isPartialOlder =
-              groupIdx === 0 && !group.complete && !group.isAuthoritativeTotal && groups.length > 1;
+        <div className="relative mt-3">
+          {canScrollLeft && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-gradient-to-r from-surface to-transparent"
+            />
+          )}
+          {!followingLive && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-surface to-transparent"
+            />
+          )}
+          <div
+            ref={scrollerRef}
+            onScroll={handleScroll}
+            // Keyboard focusable scrollable container for WCAG 2.2 AA scrollable-region-focusable
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            role="region"
+            aria-label="Recent deliveries grouped by over"
+            className="no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            {groups.map((group, groupIdx) => {
+              const isLatestLive = groupIdx === groups.length - 1 && !group.complete;
+              const isPartialOlder =
+                groupIdx === 0 &&
+                !group.complete &&
+                !group.isAuthoritativeTotal &&
+                groups.length > 1;
 
-            return (
-              <div
-                key={`${group.innings ?? 'x'}-${group.overNo}`}
-                className={`flex shrink-0 flex-col gap-2 rounded-xl border px-3 py-2.5 ${
-                  isLatestLive ? 'border-accent/45 bg-accent-soft/45' : 'border-line bg-surface-2'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3 text-[11px] font-bold tracking-wider uppercase">
-                  <span className="text-ink">Over {group.overNo}</span>
-                  <span className="font-semibold tracking-normal text-muted normal-case tabular-nums">
-                    {isPartialOlder
-                      ? `${group.balls.length} shown`
-                      : `${group.runs} run${group.runs === 1 ? '' : 's'}${
-                          group.wickets > 0 ? ` · ${group.wickets} wkt` : ''
-                        }${isLatestLive ? ' · live' : ''}`}
-                  </span>
-                </div>
-
-                <ol
-                  aria-label={`Over ${group.overNo} deliveries`}
-                  className="flex items-center gap-1.5"
+              return (
+                <div
+                  key={`${group.innings ?? 'x'}-${group.overNo}`}
+                  className={`flex shrink-0 snap-end flex-col gap-2 rounded-xl border px-3 py-2.5 ${
+                    isLatestLive ? 'border-accent/45 bg-accent-soft/45' : 'border-line bg-surface-2'
+                  }`}
                 >
-                  {group.balls.map((ball) => {
-                    const isSelected = selectedSeq === ball.seq;
-                    const isExtra =
-                      ball.extraType === 'wide' ||
-                      ball.extraType === 'no_ball' ||
-                      /wd|nb/i.test(ball.text);
-                    return (
-                      <li key={ball.seq}>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedSeq(isSelected ? null : ball.seq)}
-                          aria-pressed={isSelected}
-                          aria-label={`Ball ${ball.label}: ${outcomeDescription(ball)}`}
-                          title={`Delivery ${ball.label}`}
-                          className={`kb-ball-new grid h-8 place-items-center rounded-full border text-[11px] font-extrabold tabular-nums transition ${
-                            isExtra ? 'min-w-9 px-1.5' : 'w-8'
-                          } ${tokenClass(ball)} ${
-                            isSelected
-                              ? 'ring-2 ring-focus ring-offset-2 ring-offset-surface-2'
-                              : 'hover:brightness-95'
-                          }`}
-                        >
-                          {ball.text}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-            );
-          })}
+                  <div className="flex items-center justify-between gap-3 text-[11px] font-bold tracking-wider uppercase">
+                    <span className="text-ink">Over {group.overNo}</span>
+                    <span className="font-semibold tracking-normal text-muted normal-case tabular-nums">
+                      {isPartialOlder
+                        ? `${group.balls.length} shown`
+                        : `${group.runs} run${group.runs === 1 ? '' : 's'}${
+                            group.wickets > 0 ? ` · ${group.wickets} wkt` : ''
+                          }${isLatestLive ? ' · live' : ''}`}
+                    </span>
+                  </div>
+
+                  <ol
+                    aria-label={`Over ${group.overNo} deliveries`}
+                    className="flex items-center gap-1.5"
+                  >
+                    {group.balls.map((ball) => {
+                      const isSelected = selectedSeq === ball.seq;
+                      const isExtra =
+                        ball.extraType === 'wide' ||
+                        ball.extraType === 'no_ball' ||
+                        /wd|nb/i.test(ball.text);
+                      return (
+                        <li key={ball.seq}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSeq(isSelected ? null : ball.seq)}
+                            aria-pressed={isSelected}
+                            aria-label={`Ball ${ball.label}: ${outcomeDescription(ball)}`}
+                            title={`Delivery ${ball.label}`}
+                            className={`kb-ball-new grid h-8 place-items-center rounded-full border text-[11px] font-extrabold tabular-nums transition ${
+                              isExtra ? 'min-w-9 px-1.5' : 'w-8'
+                            } ${tokenClass(ball)} ${
+                              isSelected
+                                ? 'ring-2 ring-focus ring-offset-2 ring-offset-surface-2'
+                                : 'hover:brightness-95'
+                            }`}
+                          >
+                            {ball.text}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -259,13 +318,19 @@ export function DeliveryTimeline({
             </p>
           )}
           <p className="mt-1.5 text-sm leading-snug text-ink">
-            {selected.commentaryStatus === 'ready' && selected.commentary
-              ? selected.commentary
-              : selected.commentaryStatus === 'delayed'
-                ? 'Commentary temporarily delayed.'
-                : selected.commentaryStatus === 'unavailable'
-                  ? 'AI commentary unavailable for this delivery.'
-                  : 'Commentary pending…'}
+            {(() => {
+              const resolved = resolveCommentaryDisplay(selected);
+              return (
+                <>
+                  <span>{resolved.text}</span>
+                  {resolved.note && (
+                    <span className="ml-2 inline-block align-middle rounded border border-line bg-surface px-1.5 py-px text-[10px] font-semibold text-muted">
+                      {resolved.note}
+                    </span>
+                  )}
+                </>
+              );
+            })()}
           </p>
         </div>
       )}
