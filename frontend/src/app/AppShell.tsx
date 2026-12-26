@@ -1,15 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Download } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
 import { BrandWordmark } from '@/components/BrandMark';
 import { IconChevron, IconMoon, IconSun, IconUser } from '@/components/Icons';
 import { useTheme } from '@/components/useTheme';
-import { AuthModal, type AuthModalMode } from '@/features/auth/AuthModal';
+import type { AuthModalMode } from '@/features/auth/AuthModal';
 import { AuthModalContext } from '@/features/auth/AuthModalContext';
-import { InstallAppDialog, UpdateBanner } from '@/features/pwa/PwaControls';
+import { UpdateBanner } from '@/features/pwa/UpdateBanner';
 import { useInstallPrompt, useServiceWorkerUpdate } from '@/features/pwa/usePwa';
 import { useAuth } from '@/lib/auth/useAuth';
 import { HeaderActionsContext } from './HeaderActionsContext';
+
+const AuthModal = lazy(() =>
+  import('@/features/auth/AuthModal').then((m) => ({ default: m.AuthModal })),
+);
+const InstallAppDialog = lazy(() =>
+  import('@/features/pwa/PwaControls').then((m) => ({ default: m.InstallAppDialog })),
+);
 
 function userInitials(name: string): string {
   return name
@@ -193,17 +209,25 @@ export function AppShell({ children }: { children?: ReactNode }) {
             {children ?? <Outlet />}
           </main>
 
-          <AuthModal
-            key={modalOpen ? modalMode : 'closed'}
-            open={modalOpen}
-            initialMode={modalMode}
-            onClose={() => setModalOpen(false)}
-          />
-          <InstallAppDialog
-            open={installOpen}
-            onClose={() => setInstallOpen(false)}
-            install={install}
-          />
+          {modalOpen && (
+            <Suspense fallback={null}>
+              <AuthModal
+                key={modalMode}
+                open={modalOpen}
+                initialMode={modalMode}
+                onClose={() => setModalOpen(false)}
+              />
+            </Suspense>
+          )}
+          {installOpen && (
+            <Suspense fallback={null}>
+              <InstallAppDialog
+                open={installOpen}
+                onClose={() => setInstallOpen(false)}
+                install={install}
+              />
+            </Suspense>
+          )}
           <UpdateBanner
             open={swUpdate.updateAvailable}
             onReload={swUpdate.applyUpdate}
