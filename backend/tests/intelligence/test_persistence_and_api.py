@@ -218,13 +218,13 @@ async def test_two_summary_workers_coordinate_and_preserve_cycle_one(
     # Two independent worker instances racing on the same pending job invoke LLM once.
     shared_llm = _StubLLM(
         lambda payload: {
-            "headline": payload["resultText"] or f"{payload['teams'][0]} innings complete",
+            "headline": payload.get("resultText") or f"{payload['teams'][0]} innings complete",
             "summary": (
                 f"{payload['teams'][0]} scored "
                 f"{payload['scores']['runs']}/{payload['scores']['wickets']} "
                 f"in {payload['scores']['overs']} overs."
                 if "runs" in payload["scores"]
-                else (payload["resultText"] or "Match complete.")
+                else (payload.get("resultText") or "Match complete.")
             ),
             "highlights": [
                 {"factKey": f["factKey"], "text": f["text"]} for f in payload["facts"][:3]

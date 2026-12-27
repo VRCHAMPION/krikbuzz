@@ -18,6 +18,7 @@ from krikbuzz.domain.intelligence import (
     compute_phases,
     detect_highlights,
     detect_turning_points,
+    localize_result_text,
     render_deterministic_summary,
 )
 from krikbuzz.errors import AppError
@@ -126,6 +127,7 @@ class IntelligenceService:
                     out["headline"] = det["headline"]
                     out["summary"] = det["summary"]
                     out["highlights"] = det["highlights"]
+                    out["resultText"] = localize_result_text(bundle, lang)
                     out["source"] = "deterministic"
                     out["language"] = lang
             return {"summary": out}
@@ -182,7 +184,27 @@ class IntelligenceService:
             return hit
 
         match_row = next((r for r in stored_rows if r.summary_type == "match"), None)
-        innings_rows = [_serialize_stored(r) for r in stored_rows if r.summary_type == "innings"]
+        innings_rows = []
+        for r in stored_rows:
+            if r.summary_type != "innings":
+                continue
+            row_out = _serialize_stored(r)
+            if lang != "en" and r.innings in (1, 2) and r.innings <= len(loaded.state.innings):
+                ib = build_summary_facts(
+                    loaded.state,
+                    loaded.balls,
+                    summary_type="innings",
+                    innings_no=r.innings,
+                    source_seq=loaded.as_of_seq,
+                )
+                i_det = render_deterministic_summary(ib, language=lang)
+                row_out["headline"] = i_det["headline"]
+                row_out["summary"] = i_det["summary"]
+                row_out["highlights"] = i_det["highlights"]
+                row_out["resultText"] = localize_result_text(ib, lang)
+                row_out["source"] = "deterministic"
+                row_out["language"] = lang
+            innings_rows.append(row_out)
 
         if match_row is not None and lang == "en" and match_row.status in ("ready", "fallback"):
             active_summary = _serialize_stored(match_row)
@@ -212,7 +234,7 @@ class IntelligenceService:
                 "language": lang,
                 "scores": bundle.scores,
                 "winner": bundle.winner,
-                "resultText": bundle.result_text,
+                "resultText": localize_result_text(bundle, lang),
                 "topBatter": bundle.top_batter,
                 "topBowler": bundle.top_bowler,
                 "bestPartnership": bundle.best_partnership,

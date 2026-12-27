@@ -134,6 +134,59 @@ def _render_match(bundle: SummaryFactsBundle, language: Language) -> dict[str, A
     }
 
 
+_FIRST_INNINGS_FORBIDDEN_RE = re.compile(
+    r"\b("
+    r"fell\s+(?:just\s+)?(?:\d+\s+|one\s+|two\s+|three\s+)?runs?\s+short|"
+    r"falling\s+(?:just\s+)?(?:\d+\s+|one\s+|two\s+|three\s+)?runs?\s+short|"
+    r"(?:just\s+)?(?:\d+\s+|one\s+|two\s+|three\s+)?runs?\s+short\s+of|"
+    r"short\s+of\s+(?:the\s+)?(?:\d+\s+)?target|"
+    r"failed\s+to\s+(?:chase|reach)|could\s+not\s+chase|"
+    r"chased\s+down|chasing\s+(?:the\s+)?(?:target|\d+)|in\s+(?:their|the)\s+chase|"
+    r"(?:run|runs)\s+(?:required|needed|to\s+win)|"
+    r"(?:need|needed|needs|require|required|requires)\s+(?:\d+\s+|one\s+)?(?:more\s+)?runs?|"
+    r"won\s+by|lost\s+by|defeated|victory|defeat|winner|"
+    r"sealed\s+the\s+(?:match|win|victory)|clinched\s+the\s+(?:match|win|victory)|"
+    r"match\s+tied|tied\s+the\s+match"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def localize_result_text(bundle: SummaryFactsBundle, language: Language) -> str | None:
+    """Return a deterministic localized match result sentence without calling an LLM."""
+    if not bundle.completed or not bundle.result_type:
+        return bundle.result_text
+    if language == "en":
+        return bundle.result_text
+    margin = bundle.margin or 0
+    b_rem = bundle.balls_remaining or 0
+    winner = bundle.winner or ""
+    if bundle.result_type == "tie":
+        return {
+            "hi": "मैच टाई रहा",
+            "hinglish": "Match tie raha",
+        }[language]
+    if bundle.result_type == "win_by_runs":
+        r_u = _plural(margin, "run")
+        return {
+            "hi": f"{winner} ने {margin} रन से जीत दर्ज की",
+            "hinglish": f"{winner} ne {margin} {r_u} se jeet darj ki",
+        }[language]
+    if bundle.result_type == "win_by_wickets":
+        w_u = _plural(margin, "wicket")
+        b_u = _plural(b_rem, "ball")
+        if b_rem > 0:
+            return {
+                "hi": f"{winner} ने {margin} विकेट से जीत हासिल की ({b_rem} गेंद बाकी)",
+                "hinglish": f"{winner} ne {margin} {w_u} se jeet hasil ki ({b_rem} {b_u} baki)",
+            }[language]
+        return {
+            "hi": f"{winner} ने {margin} विकेट से जीत हासिल की",
+            "hinglish": f"{winner} ne {margin} {w_u} se jeet hasil ki",
+        }[language]
+    return bundle.result_text
+
+
 def _render_innings(bundle: SummaryFactsBundle, language: Language) -> dict[str, Any]:
     sc = bundle.scores
     team = bundle.batting_team
@@ -164,11 +217,27 @@ def _render_innings(bundle: SummaryFactsBundle, language: Language) -> dict[str,
             }[language]
     else:
         if bundle.completed and bundle.result_text:
-            headline = bundle.result_text
-            summary = f"{team} finished on {runs}/{wkts} ({overs}) chasing {target}."
+            headline = localize_result_text(bundle, language) or bundle.result_text
+            summary = {
+                "en": f"{team} finished on {runs}/{wkts} ({overs}) chasing {target}.",
+                "hi": (
+                    f"{target} के लक्ष्य का पीछा करते हुए {team} ने {overs} ओवर में {runs}/{wkts} बनाए।"
+                ),
+                "hinglish": (
+                    f"{target} chase karte hue {team} ne {overs} overs mein {runs}/{wkts} banaye."
+                ),
+            }[language]
         else:
-            headline = f"{team} {runs}/{wkts} ({overs}) chasing {target}"
-            summary = f"Live chase snapshot after {overs} overs: {team} are {runs}/{wkts}."
+            headline = {
+                "en": f"{team} {runs}/{wkts} ({overs}) chasing {target}",
+                "hi": f"{team} {runs}/{wkts} ({overs}) — लक्ष्य {target}",
+                "hinglish": f"{team} {runs}/{wkts} ({overs}) — target {target}",
+            }[language]
+            summary = {
+                "en": f"Live chase snapshot after {overs} overs: {team} are {runs}/{wkts}.",
+                "hi": f"{overs} ओवर के बाद ताज़ा पीछा: {team} {runs}/{wkts}।",
+                "hinglish": f"{overs} overs ke baad live chase: {team} {runs}/{wkts}.",
+            }[language]
 
     highlights = _pick_three_highlights(bundle, language)
     return {
@@ -198,6 +267,51 @@ def _localize_fact_text(
 ) -> str:
     if language == "en":
         return default_text
+    if fact_key == "result" and bundle.summary_type == "match":
+        s1 = bundle.scores.get("innings1", {})
+        s2 = bundle.scores.get("innings2", {})
+        res_loc = localize_result_text(bundle, language) or ""
+        t1, r1, w1, o1 = (
+            s1.get("team", ""),
+            s1.get("runs", 0),
+            s1.get("wickets", 0),
+            s1.get("overs", "0.0"),
+        )
+        t2, r2, w2, o2 = (
+            s2.get("team", ""),
+            s2.get("runs", 0),
+            s2.get("wickets", 0),
+            s2.get("overs", "0.0"),
+        )
+        if language == "hi":
+            return f"{res_loc}। {t1} {r1}/{w1} ({o1}), {t2} {r2}/{w2} ({o2})।"
+        return f"{res_loc}. {t1} {r1}/{w1} ({o1}), {t2} {r2}/{w2} ({o2})."
+    if fact_key == "innings_score" and bundle.summary_type == "innings":
+        sc = bundle.scores
+        team = bundle.batting_team
+        runs, wkts, overs = sc.get("runs", 0), sc.get("wickets", 0), sc.get("overs", "0.0")
+        if bundle.innings == 1:
+            if bundle.completed and bundle.target is not None:
+                return (
+                    f"{team} ने {overs} ओवर में {runs}/{wkts} बनाए (लक्ष्य {bundle.target})।"
+                    if language == "hi"
+                    else (
+                        f"{team} ne {overs} overs mein {runs}/{wkts} banaye "
+                        f"(target {bundle.target})."
+                    )
+                )
+            return (
+                f"{team} {overs} ओवर के बाद {runs}/{wkts} पर।"
+                if language == "hi"
+                else f"{team} {overs} overs ke baad {runs}/{wkts} par."
+            )
+        if bundle.completed and bundle.result_text:
+            return localize_result_text(bundle, language) or default_text
+        return (
+            f"{team} {bundle.target} के लक्ष्य पर {overs} ओवर में {runs}/{wkts}।"
+            if language == "hi"
+            else f"{team} {bundle.target} chase karte hue {overs} overs mein {runs}/{wkts}."
+        )
     if fact_key == "top_batter" and bundle.top_batter:
         tb = bundle.top_batter
         if language == "hi":
@@ -290,6 +404,41 @@ def validate_summary_output(
     for term in ("century", "hundred", "half-century", "fifty", "hat-trick", "five-for", "fifer"):
         if re.search(rf"\b{re.escape(term)}\b", low) and term not in bundle.allowed_milestones:
             return False, None, f"unsupported_milestone:{term}"
+
+    # Innings-1 target-setting guard: never allow premature chase/shortfall/result phrasing.
+    if (
+        bundle.summary_type == "innings"
+        and bundle.innings == 1
+        and _FIRST_INNINGS_FORBIDDEN_RE.search(joined)
+    ):
+        return False, None, "first_innings_chase_hallucination"
+
+    # Innings-2 chase & result consistency guard.
+    if bundle.summary_type == "innings" and bundle.innings == 2:
+        if not bundle.completed:
+            if re.search(r"\bwon by\b|\bdefeated\b|\bmatch tied\b|\bchased down\b", low):
+                return False, None, "premature_result"
+        elif bundle.result_type == "tie":
+            if re.search(
+                r"\bwon by\b|\bdefeated\b|\blost by\b|\bfell\b.*\bshort\b|\bfalling\b.*\bshort\b",
+                low,
+            ):
+                return False, None, "wrong_winner_tie"
+        elif bundle.result_type == "win_by_wickets":
+            if re.search(r"\bfell\b.*\bshort\b|\bfalling\b.*\bshort\b|\bfailed to chase\b", low):
+                return False, None, "wrong_chase_outcome"
+        elif bundle.result_type == "win_by_runs" and re.search(r"\bchased down\b", low):
+            return False, None, "wrong_chase_outcome"
+        if bundle.completed and bundle.winner:
+            other_team = next((t for t in bundle.team_names if t != bundle.winner), None)
+            if other_team and re.search(
+                rf"{re.escape(other_team.lower())}\s+(?:won|defeated|chased down)", low
+            ):
+                return False, None, "wrong_winner"
+            if bundle.margin is not None:
+                m_match = re.search(r"\bwon by\s+(\d+)\b", low)
+                if m_match and int(m_match.group(1)) != bundle.margin:
+                    return False, None, "wrong_margin"
 
     # Winner & tie consistency check for completed matches.
     if bundle.summary_type == "match" and bundle.completed:

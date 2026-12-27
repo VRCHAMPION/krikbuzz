@@ -73,11 +73,14 @@ COMMENTARY_BATCH_SCHEMA: dict[str, Any] = {
 }
 
 COMMENTARY_SYSTEM_PROMPT = (
-    "Live T20 commentator. Return 1 plain factual sentence (6-14 words) per input item "
-    "paired with its exact `s` in `items` as `c`. Use ONLY that item's facts; never mix balls. "
+    "Live T20 commentator. Keys: s=id, ov=over.ball, bat=STRIKER, bowl=BOWLER, rb=batRuns, "
+    "t=totalRuns, sc=score, ex=extra:runs, bd=4|6, fh=freeHit, w=wicket, wo=out, br=batTotal, "
+    "ie=innEnd, res=result. Return 1 plain factual sentence (6-14 words) per item as {s,c} "
+    "with exact s. ONLY bat hits/scores/faces; ONLY bowl bowls/concedes/takes non-run_out "
+    "wickets; NEVER swap bat and bowl. Use only that item's facts; never mix balls. "
     "No shot/delivery types, speeds, field positions, pitch, crowd, weather, emotions, streaks, "
-    "milestones, emojis, markdown, or URLs. four/six/boundary only if bd is 4 or 6; wicket only "
-    "if w present using exact kind; never credit bowler on run_out or batter on wide/bye/leg_bye."
+    "milestones, emojis, markdown, or URLs. four/six/boundary only if bd=4|6; wicket only if w "
+    "present using exact kind; never credit bat on wide/bye/leg_bye."
 )
 
 PublishCallback = Callable[[list[tuple[int, str]]], Awaitable[None]]

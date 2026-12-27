@@ -357,3 +357,160 @@ def test_speed_units_and_inflected_forbidden_terms_remain_blocked(bad_line: str)
     ok, reason = validate_commentary(bad_line, facts)
     assert ok is False, f"Expected rejection for: {bad_line}"
     assert reason in ("unsupported_description", "wrong_number")
+
+
+def test_match_125_role_reversals_and_semantic_attribution() -> None:
+    from krikbuzz.domain.commentary import build_compact_commentary_input
+    from krikbuzz.domain.cricket.teams import all_teams
+
+    # Exact Match 125 production regressions (deliveries 29450, 29451, 29477).
+    b_29450 = build_commentary_input(
+        _ball(
+            seq=29450,
+            batter="Vihaan Deshmukh",
+            bowler="Neo Mthembu",
+            runs_bat=6,
+            boundary=6,
+            score_runs=45,
+            score_wickets=0,
+            batter_runs_after=24,
+        )
+    )
+    assert validate_commentary("Mthembu hits a six off Deshmukh, total now 45/0.", b_29450) == (
+        False,
+        "reversed_player_role",
+    )
+    c_29450 = build_compact_commentary_input(b_29450)
+    assert c_29450["bat"] == "Deshmukh" and c_29450["bowl"] == "Mthembu"
+    assert "b" not in c_29450 and "bw" not in c_29450
+
+    b_29451 = build_commentary_input(
+        _ball(
+            seq=29451,
+            batter="Vihaan Deshmukh",
+            bowler="Neo Mthembu",
+            runs_bat=4,
+            boundary=4,
+            score_runs=49,
+            score_wickets=0,
+            batter_runs_after=28,
+        )
+    )
+    assert validate_commentary(
+        "Mthembu strikes a four off Deshmukh, total climbs to 49/0.", b_29451
+    ) == (False, "reversed_player_role")
+
+    b_29477 = build_commentary_input(
+        _ball(
+            seq=29477,
+            batter="Vihaan Deshmukh",
+            bowler="Ethan Marais",
+            runs_bat=4,
+            boundary=4,
+            score_runs=87,
+            score_wickets=1,
+            batter_runs_after=44,
+        )
+    )
+    assert validate_commentary(
+        "Marais struck a four off Deshmukh, bringing score to 87/1.", b_29477
+    ) == (False, "reversed_player_role")
+
+    # Additional reversed roles across singles, dots, wickets, extras, and run-outs.
+    single_f = build_commentary_input(
+        _ball(batter="Vihaan Deshmukh", bowler="Neo Mthembu", runs_bat=1, score_runs=40)
+    )
+    assert validate_commentary("Mthembu takes 1 run off Deshmukh.", single_f)[0] is False
+    assert validate_commentary("Deshmukh concedes 1 run to Mthembu.", single_f)[0] is False
+    assert validate_commentary("Single for Mthembu off Deshmukh.", single_f)[0] is False
+
+    dot_f = build_commentary_input(
+        _ball(batter="Vihaan Deshmukh", bowler="Neo Mthembu", runs_bat=0, score_runs=39)
+    )
+    assert validate_commentary("Deshmukh bowls a dot ball to Mthembu.", dot_f)[0] is False
+    assert validate_commentary("Dot ball from Deshmukh to Mthembu.", dot_f)[0] is False
+
+    wkt_f = build_commentary_input(
+        _ball(
+            batter="Vihaan Deshmukh",
+            bowler="Neo Mthembu",
+            wicket={
+                "kind": "bowled",
+                "playerOut": {"name": "Vihaan Deshmukh"},
+                "bowler": {"name": "Neo Mthembu"},
+                "fielder": None,
+            },
+            score_wickets=1,
+        )
+    )
+    assert validate_commentary("Deshmukh dismisses Mthembu bowled!", wkt_f)[0] is False
+    assert validate_commentary("Wicket! Mthembu is bowled.", wkt_f)[0] is False
+
+    wide_f = build_commentary_input(
+        _ball(
+            batter="Vihaan Deshmukh",
+            bowler="Neo Mthembu",
+            extra_type="wide",
+            extra_runs=1,
+            is_legal=False,
+            score_runs=40,
+        )
+    )
+    assert validate_commentary("Wide from Deshmukh, 1 extra run.", wide_f)[0] is False
+
+    ro_f = build_commentary_input(
+        _ball(
+            batter="Vihaan Deshmukh",
+            bowler="Neo Mthembu",
+            wicket={
+                "kind": "run_out",
+                "playerOut": {"name": "Dev Iyer"},
+                "bowler": None,
+                "fielder": None,
+            },
+            score_wickets=2,
+        )
+    )
+    assert validate_commentary("Mthembu is run out on 5.2.", ro_f)[0] is False
+
+    # Valid bowler-to-batter notation MUST continue to pass without false rejections.
+    valid_pairs = [
+        (b_29450, "Six for Deshmukh off Mthembu! Score moves to 45/0."),
+        (b_29450, "Deshmukh hits a six off Mthembu, total now 45/0."),
+        (b_29450, "Mthembu concedes 6 to Deshmukh. Score is 45/0."),
+        (b_29451, "Four for Deshmukh off Mthembu. 49/0."),
+        (b_29477, "Deshmukh scores a four off Marais; 87/1."),
+        (single_f, "Deshmukh takes 1 off Mthembu."),
+        (dot_f, "Mthembu bowls a dot ball to Deshmukh."),
+        (dot_f, "Mthembu keeps Deshmukh scoreless."),
+        (dot_f, "Dot ball from Mthembu to Deshmukh."),
+        (wkt_f, "Mthembu strikes! Deshmukh is bowled."),
+        (wkt_f, "Wicket! Mthembu takes 1 wicket, Deshmukh bowled."),
+        (wkt_f, "Vihaan Deshmukh is bowled by Mthembu."),
+        (wide_f, "A wide from Mthembu adds 1 extra run."),
+    ]
+    for f, line in valid_pairs:
+        assert validate_commentary(line, f) == (True, None), f"False rejection: {line}"
+
+    # Verify EVERY roster player (all 44) passes valid lines and fails reversed lines.
+    all_players = [p.name for t in all_teams() for p in t.players]
+    for p_name in all_players:
+        opp = "Sam Wetherby" if p_name != "Sam Wetherby" else "Aarav Khanna"
+        p_last = p_name.split()[-1]
+        o_last = opp.split()[-1]
+        f = build_commentary_input(
+            _ball(
+                batter=p_name,
+                non_striker="Dev Iyengar" if "Iyengar" not in (p_last, o_last) else "Ruan Delport",
+                bowler=opp,
+                runs_bat=4,
+                boundary=4,
+                score_runs=46,
+                batter_runs_after=18,
+            )
+        )
+        assert validate_commentary(f"{p_last} hits a four off {o_last}.", f) == (True, None)
+        assert validate_commentary(f"{o_last} hits a four off {p_last}.", f) == (
+            False,
+            "reversed_player_role",
+        )

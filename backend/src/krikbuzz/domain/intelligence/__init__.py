@@ -22,6 +22,7 @@ from krikbuzz.domain.intelligence.models import (
     TurningPoint,
 )
 from krikbuzz.domain.intelligence.narratives import (
+    localize_result_text,
     render_deterministic_summary,
     validate_summary_output,
 )
@@ -44,6 +45,7 @@ __all__ = [
     "compute_phases",
     "detect_highlights",
     "detect_turning_points",
+    "localize_result_text",
     "render_deterministic_summary",
     "validate_summary_output",
 ]

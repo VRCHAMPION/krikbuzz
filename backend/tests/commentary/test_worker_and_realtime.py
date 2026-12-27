@@ -69,8 +69,8 @@ def _router(llm: Any) -> LLMRouter:
 def _valid_batch(batch: list[dict[str, Any]]) -> dict[str, Any]:
     items = []
     for fact in batch:
-        bowler_last = str(fact.get("bw", fact.get("bowler", ""))).split()[-1]
-        batter_last = str(fact.get("b", fact.get("batter", ""))).split()[-1]
+        bowler_last = str(fact.get("bowl", fact.get("bw", fact.get("bowler", "")))).split()[-1]
+        batter_last = str(fact.get("bat", fact.get("b", fact.get("batter", "")))).split()[-1]
         seq = fact.get("s", fact.get("seq"))
         wicket = fact.get("w", fact.get("wicket"))
         ex_raw = fact.get("ex")

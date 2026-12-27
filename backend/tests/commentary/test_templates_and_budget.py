@@ -385,8 +385,9 @@ def test_compact_input_and_dual_schema_batch_validation() -> None:
     f1 = build_commentary_input(p1)
     c1 = build_compact_commentary_input(f1)
     assert c1["s"] == 701
-    assert c1["b"] == "Sithole"
-    assert c1["bw"] == "Wetherby"
+    assert c1["bat"] == "Sithole"
+    assert c1["bowl"] == "Wetherby"
+    assert "b" not in c1 and "bw" not in c1
     assert c1["bd"] == 4
     assert c1["fh"] == 1
     assert c1["ex"] == "no_ball:1"

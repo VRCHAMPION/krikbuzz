@@ -307,18 +307,17 @@ def build_commentary_input(ball_payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_compact_commentary_input(facts: dict[str, Any]) -> dict[str, Any]:
-    """Build a token-efficient short-key delivery dict preserving all grounding facts.
+    """Build a token-efficient delivery dict preserving unambiguous player roles.
 
-    Uses unique roster surnames and omits null/default fields to cut LLM input tokens while
-    retaining explicit sequence ID (`s`), scoring, extras, free-hit, wicket, milestone, and
-    result facts.
+    Uses explicit `bat` (striker) and `bowl` (bowler) keys so models never confuse `b` with
+    cricket's `b <bowler>` notation, and omits null/default fields to save input tokens.
     """
     score = facts.get("scoreAfter") or {}
     item: dict[str, Any] = {
         "s": int(facts["seq"]),
         "ov": str(facts["label"]),
-        "b": _last_name(str(facts.get("batter") or "")),
-        "bw": _last_name(str(facts.get("bowler") or "")),
+        "bat": _last_name(str(facts.get("batter") or "")),
+        "bowl": _last_name(str(facts.get("bowler") or "")),
         "rb": int(facts.get("runsOffBat", 0)),
         "t": int(facts.get("totalRuns", 0)),
         "sc": f"{int(score.get('runs', 0))}/{int(score.get('wickets', 0))}",
@@ -389,6 +388,120 @@ def _involved_names(facts: dict[str, Any]) -> set[str]:
             if wicket.get(k):
                 names.add(str(wicket[k]))
     return {n for n in names if n}
+
+
+def _check_player_roles(low: str, facts: dict[str, Any]) -> str | None:
+    """Reject reversed batter/bowler attribution while preserving valid cricket notation."""
+    batter_last = _last_name(str(facts.get("batter") or "")).lower()
+    bowler_last = _last_name(str(facts.get("bowler") or "")).lower()
+    if not batter_last or not bowler_last or batter_last == bowler_last:
+        return None
+    bt = re.escape(batter_last)
+    bw = re.escape(bowler_last)
+    wicket = facts.get("wicket")
+    player_out_last = (
+        _last_name(str(wicket.get("playerOut") or "")).lower() if isinstance(wicket, dict) else ""
+    )
+
+    # 1. Bowler performing batting/scoring actions or treated as the striker.
+    bowler_batting_verbs = (
+        r"hits?(?!\s+\d+\.\d+)|hit|smashes?|smashed|blasts?|blasted|launches?|launched|"
+        r"lofts?|lofted|"
+        r"clears?|cleared|slogs?|slogged|hammers?|hammered|finds?|found|"
+        r"pushes?|pushed|nudges?|nudged|works?|worked|guides?|guided|flicks?|flicked|"
+        r"punches?|punched|cracks?|cracked|belts?|belted|clubs?|clubbed|heaves?|heaved|"
+        r"hoists?|hoisted|steers?|steered|places?|placed|clips?|clipped|tucks?|tucked|"
+        r"collects?|collected|scores?|scored|reaches?|reached|moves?\s+(?:to|onto)|"
+        r"faces?|faced|bats?|batted|blocks?|blocked|defends?|defended|plays?|played|"
+        r"pulls?|pulled|cuts?|cut|sweeps?|swept|drives?|drove|driven|"
+        r"picks?\s+up\s+(?:\d+|one|two|three|four|six|a\s+(?:single|double|triple|four|six|run))"
+        r"(?!\s*(?:wickets?|wkts?|scalps?))|"
+        r"picked\s+up\s+(?:\d+|one|two|three|four|six|a\s+(?:single|double|triple|four|six|run))"
+        r"(?!\s*(?:wickets?|wkts?|scalps?))|"
+        r"(?:takes?|took|gets?|got|claims?|claimed)\s+"
+        r"(?:a\s+|the\s+)?(?:\d+|one|two|three|four|six|single|double|triple|boundary|runs?)"
+        r"(?!\s*(?:wickets?|wkts?|scalps?|extras?|wides?|no[\s-]balls?|byes?|leg[\s-]byes?))|"
+        r"(?:adds?|added)\s+"
+        r"(?:a\s+|the\s+)?(?:\d+|one|two|three|four|six|single|double|triple|boundary|runs?)"
+        r"(?!\s*(?:wickets?|wkts?|extras?|wides?|no[\s-]balls?|byes?|leg[\s-]byes?|dot))"
+    )
+    # Neutralize noun phrases where an extra is the subject (e.g., "A wide against Wetherby adds 1")
+    # before testing bowler-as-batter verb attribution.
+    role_text = re.sub(
+        rf"\b(?:wide|no[\s-]ball|bye|leg[\s-]bye)(?:\s+extra)?\s+(?:by|from|against)\s+{bw}\b",
+        "extra",
+        low,
+    )
+    if re.search(rf"\b{bw}\s+(?:{bowler_batting_verbs})\b", role_text):
+        return "reversed_player_role"
+    # "Mthembu strikes!" is valid on a wicket; "Mthembu strikes a four / off Deshmukh" is reversed.
+    if wicket is None and re.search(rf"\b{bw}\s+(?:strikes?|struck)\b", low):
+        return "reversed_player_role"
+    if re.search(
+        rf"\b{bw}\s+(?:strikes?|struck)\s+(?:a\s+|the\s+)?"
+        r"(?:four|six|boundary|single|double|triple|runs?|\d+|one|two|three|it|that|this|off)\b",
+        low,
+    ):
+        return "reversed_player_role"
+    if re.search(rf"\boff\s+{bt}(?!['\u2019]s\s+bat)\b", low):
+        return "reversed_player_role"
+    if re.search(
+        rf"\b(?:four|six|boundary|single|double|triple|runs?)\s+"
+        rf"(?:for|to|scored\s+by|hit\s+by|struck\s+by|smashed\s+by|collected\s+by|added\s+by)\s+{bw}\b",
+        low,
+    ):
+        return "reversed_player_role"
+    if re.search(
+        rf"\b(?:scored|hit|struck|smashed|blasted|collected|added)\s+by\s+{bw}\b",
+        low,
+    ):
+        return "reversed_player_role"
+    if re.search(
+        rf"\b(?:dot|ball|delivery|single|double|triple|four|six|boundary)\s+to\s+{bw}\b", low
+    ):
+        return "reversed_player_role"
+    if re.search(rf"\b{bw}['\u2019]s\s+(?:bat|batting|innings|shot|stroke|knock)\b", low):
+        return "reversed_player_role"
+    if re.search(rf"\b{bt}['\u2019]s\s+(?:delivery|ball|over|bowling|spell)\b", low):
+        return "reversed_player_role"
+
+    # 2. Batter performing bowling/wicket-taking actions or bowler marked dismissed.
+    batter_bowling_verbs = (
+        r"bowls?|delivers?|delivered|concedes?|conceded|"
+        rf"dismisses?|dismissed\s+(?:{bw}\b|him\b|her\b|the\b)|"
+        r"removes?|removed|traps?|trapped|beats?|beaten|skittles?|skittled|"
+        r"cleans?\s+up|cleaned\s+up|sends?\s+down|"
+        rf"keeps?\s+{bw}|kept\s+{bw}|"
+        r"takes?\s+(?:the\s+|a\s+)?wicket|gets?\s+(?:the\s+|a\s+)?wicket|"
+        r"picks?\s+up\s+(?:the\s+|a\s+)?wicket|claims?\s+(?:the\s+|a\s+)?wicket|"
+        rf"(?:takes?|gets?|claims?|bowls?)\s+{bw}"
+    )
+    if re.search(rf"\b{bt}\s+(?:{batter_bowling_verbs})\b", low):
+        return "reversed_player_role"
+    if re.search(rf"\b{bt}\s+bowled\s+(?:a\s+|the\s+|to\s+|{bw}\b)", low):
+        return "reversed_player_role"
+    if re.search(
+        rf"\b(?:dot(?:\s+ball)?|ball|delivery|over|wide|no[\s-]ball)\s+(?:from|bowled\s+by)\s+{bt}\b",
+        low,
+    ):
+        return "reversed_player_role"
+    if re.search(
+        rf"\b(?:wide|no[\s-]ball|runs?|extras?)\s+(?:called\s+|signaled\s+)?against\s+{bt}\b",
+        low,
+    ):
+        return "reversed_player_role"
+    if re.search(
+        rf"\b(?:bowls?|bowled|delivers?|delivered)\s+(?:[\w-]+\s+){{0,4}}to\s+{bw}\b", low
+    ):
+        return "reversed_player_role"
+    if player_out_last != bowler_last and re.search(
+        rf"\b{bw}\s+(?:is\s+|was\s+|gets?\s+)?(?:out|dismissed|bowled|caught|lbw|stumped|departs|gone|falls|run[\s-]out)\b",
+        low,
+    ):
+        return "reversed_player_role"
+    if re.search(rf"\b{bt}\s+(?:keeps?|restricts?|denies?|ties?\s+down)\s+{bw}\b", low):
+        return "reversed_player_role"
+    return None
 
 
 def validate_commentary(text: str, facts: dict[str, Any]) -> tuple[bool, str | None]:
@@ -534,6 +647,10 @@ def validate_commentary(text: str, facts: dict[str, Any]) -> tuple[bool, str | N
         and re.search(rf"\b{score_runs}\b\s+(for|by)\s+{re.escape(batter_last)}\b", low)
     ):
         return False, "score_as_batter_runs"
+
+    role_error = _check_player_roles(low, facts)
+    if role_error is not None:
+        return False, role_error
 
     # Reject references to roster players not involved in this delivery.
     involved = _involved_names(facts)

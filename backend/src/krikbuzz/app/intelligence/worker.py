@@ -65,6 +65,13 @@ Given a JSON bundle of authoritative facts:
 
 Rules:
 - Use ONLY numbers, scores, player names, team names, and events present in the input facts.
+- Check `inningsRole` strictly:
+  - When `inningsRole` is `setting_target` (`innings: 1`, `isChasing: false`), `battingTeam`
+    SETS `targetSetForOpposition` for `bowlingTeam`. NEVER claim they were chasing, fell short,
+    needed runs, won, lost, or tied.
+  - When `inningsRole` is `chasing_target` (`innings: 2`, `isChasing: true`), `battingTeam` is
+    chasing `chaseTarget`; only state a win, loss, shortfall, or tie if `completed: true` and it
+    matches `resultText` / `winner` / `margin`.
 - Never invent weather, pitch, crowd, shot directions, speeds, emotions, win probabilities, or
   tactical claims.
 - Mention milestones (fifty, century, hat-trick, five-for) ONLY if explicitly stated in the facts.

@@ -373,3 +373,186 @@ def test_summary_grounding_evaluation_over_100_cases() -> None:
     assert valid_bad == 0 and invalid_acc == 0
     assert valid_ok == 20 and invalid_rej >= 80
     assert statistics.median(lat_ms) < 5.0
+
+
+def test_first_innings_target_setting_guard_and_second_innings_outcomes() -> None:
+    # Build innings 1: 29 fours + 10 wickets or 20 overs totaling 178/4 (44 fours + 2 = 178).
+    i1_178: list[DeliveryOutcome] = (
+        [DeliveryOutcome.hit(4)] * 44
+        + [DeliveryOutcome.hit(2)]
+        + [_wkt(DismissalKind.BOWLED)] * 4
+        + [DeliveryOutcome.hit(0)] * 71
+    )
+    st1, balls1 = _play_match(i1_178, [])
+    assert st1.innings[0].runs == 178 and st1.innings[0].wickets == 4
+    b1 = build_summary_facts(
+        st1, balls1, summary_type="innings", innings_no=1, source_seq=len(balls1)
+    )
+    assert b1.target == 179
+    lp1 = b1.llm_payload()
+    assert lp1["inningsRole"] == "setting_target"
+    assert lp1["isChasing"] is False
+    assert lp1["targetSetForOpposition"] == 179
+    assert "target" not in lp1 and "target" not in lp1["scores"]
+    assert "winner" not in lp1 and "resultText" not in lp1
+
+    t1 = b1.batting_team
+    valid_hl = [{"factKey": f.fact_key, "text": f.text} for f in b1.facts[:3]]
+
+    # Exact Match 125 innings-1 hallucination pattern MUST be rejected.
+    bad_cases = [
+        f"{t1} reached 178 for 4 in their full 20 overs, falling just one run short of the 179 target.",
+        f"{t1} fell 1 run short of the target of 179.",
+        f"{t1} needed 1 more run to win in 20 overs.",
+        f"{t1} failed to chase 179.",
+        f"{t1} won by 1 run.",
+        f"{t1} defeated the opposition cleanly.",
+        "Match tied after 20 overs.",
+    ]
+    for bad_sum in bad_cases:
+        ok, _, reason = validate_summary_output(
+            {"headline": f"{t1} 178/4 (20.0)", "summary": bad_sum, "highlights": valid_hl},
+            b1,
+            require_three_highlights=True,
+        )
+        assert ok is False, f"Accepted invalid innings-1 summary: {bad_sum}"
+        assert reason == "first_innings_chase_hallucination"
+
+    # Valid target-setting innings-1 summary (including deterministic output) MUST pass.
+    det1_en = render_deterministic_summary(b1, language="en")
+    assert (
+        validate_summary_output(
+            {
+                "headline": det1_en["headline"],
+                "summary": det1_en["summary"],
+                "highlights": det1_en["highlights"],
+            },
+            b1,
+            require_three_highlights=True,
+        )[0]
+        is True
+    )
+    assert (
+        validate_summary_output(
+            {
+                "headline": f"{t1} posted 178/4 (20.0)",
+                "summary": f"{t1} set a target of 179 runs after 20.0 overs.",
+                "highlights": valid_hl,
+            },
+            b1,
+            require_three_highlights=True,
+        )[0]
+        is True
+    )
+
+    # Second-innings tie, successful chase, failed chase (overs exhausted), and all-out checks.
+    st_tie, b_tie = _play_match(
+        [DeliveryOutcome.hit(1), *_all_out_10()],
+        [DeliveryOutcome.hit(1), *_all_out_10()],
+    )
+    i2_tie = build_summary_facts(
+        st_tie, b_tie, summary_type="innings", innings_no=2, source_seq=len(b_tie)
+    )
+    lp_tie = i2_tie.llm_payload()
+    assert lp_tie["inningsRole"] == "chasing_target" and lp_tie["isChasing"] is True
+    assert lp_tie["chaseTarget"] == 2
+    assert (
+        validate_summary_output(
+            {
+                "headline": f"{i2_tie.batting_team} won by 1 wicket",
+                "summary": "Match finished.",
+                "highlights": [{"factKey": f.fact_key, "text": f.text} for f in i2_tie.facts[:3]],
+            },
+            i2_tie,
+            require_three_highlights=True,
+        )[2]
+        == "wrong_winner_tie"
+    )
+
+    st_win, b_win = _play_match([DeliveryOutcome.hit(1), *_all_out_10()], [DeliveryOutcome.hit(4)])
+    i2_win = build_summary_facts(
+        st_win, b_win, summary_type="innings", innings_no=2, source_seq=len(b_win)
+    )
+    assert (
+        validate_summary_output(
+            {
+                "headline": "Failed chase",
+                "summary": f"{i2_win.batting_team} fell short of 2.",
+                "highlights": [{"factKey": f.fact_key, "text": f.text} for f in i2_win.facts[:3]],
+            },
+            i2_win,
+            require_three_highlights=True,
+        )[2]
+        == "wrong_chase_outcome"
+    )
+
+    # All-out failed chase -> claiming "chased down" must fail.
+    st_ao, b_ao = _play_match([DeliveryOutcome.hit(4), *_all_out_10()], _all_out_10())
+    i2_ao = build_summary_facts(
+        st_ao, b_ao, summary_type="innings", innings_no=2, source_seq=len(b_ao)
+    )
+    assert (
+        validate_summary_output(
+            {
+                "headline": "All over",
+                "summary": f"{i2_ao.batting_team} chased down 5.",
+                "highlights": [{"factKey": f.fact_key, "text": f.text} for f in i2_ao.facts[:3]],
+            },
+            i2_ao,
+            require_three_highlights=True,
+        )[2]
+        == "wrong_chase_outcome"
+    )
+
+    # Failed chase by overs exhausted (not all-out).
+    st_ov, b_ov = _play_match(
+        [DeliveryOutcome.hit(4)] * 10 + _all_out_10(),
+        [DeliveryOutcome.hit(0)] * 120,
+    )
+    i2_ov = build_summary_facts(
+        st_ov, b_ov, summary_type="innings", innings_no=2, source_seq=len(b_ov)
+    )
+    assert i2_ov.result_type == "win_by_runs"
+    assert (
+        validate_summary_output(
+            {
+                "headline": "Chased",
+                "summary": f"{i2_ov.batting_team} chased down 41.",
+                "highlights": [{"factKey": f.fact_key, "text": f.text} for f in i2_ov.facts[:3]],
+            },
+            i2_ov,
+            require_three_highlights=True,
+        )[2]
+        == "wrong_chase_outcome"
+    )
+
+
+def test_hindi_and_hinglish_results_contain_no_english_result_leak() -> None:
+    from krikbuzz.domain.intelligence import localize_result_text
+
+    # 1. Completed win_by_wickets
+    st_w, b_w = _play_match([DeliveryOutcome.hit(1), *_all_out_10()], [DeliveryOutcome.hit(4)])
+    mb_w = build_summary_facts(st_w, b_w, summary_type="match", innings_no=0, source_seq=len(b_w))
+    i2_w = build_summary_facts(st_w, b_w, summary_type="innings", innings_no=2, source_seq=len(b_w))
+    for bundle in (mb_w, i2_w):
+        hi = render_deterministic_summary(bundle, language="hi")
+        hg = render_deterministic_summary(bundle, language="hinglish")
+        assert "won by" not in hi["headline"].lower() and "विकेट" in hi["headline"]
+        assert "won by" not in hg["headline"].lower() and "jeet" in hg["headline"].lower()
+        assert "won by" not in " ".join(h["text"] for h in hi["highlights"]).lower()
+        assert "won by" not in " ".join(h["text"] for h in hg["highlights"]).lower()
+        assert "finished on" not in hi["summary"].lower()
+        assert "finished on" not in hg["summary"].lower()
+        assert "won by" not in (localize_result_text(bundle, "hi") or "").lower()
+        assert "won by" not in (localize_result_text(bundle, "hinglish") or "").lower()
+        assert len(hi["highlights"]) == 3 and len(hg["highlights"]) == 3
+
+    # 2. Completed tie
+    st_t, b_t = _play_match(
+        [DeliveryOutcome.hit(1), *_all_out_10()], [DeliveryOutcome.hit(1), *_all_out_10()]
+    )
+    i2_t = build_summary_facts(st_t, b_t, summary_type="innings", innings_no=2, source_seq=len(b_t))
+    hi_t = render_deterministic_summary(i2_t, language="hi")
+    hg_t = render_deterministic_summary(i2_t, language="hinglish")
+    assert "Match tied" not in hi_t["headline"] and "टाई" in hi_t["headline"]
+    assert "tie raha" in hg_t["headline"].lower()

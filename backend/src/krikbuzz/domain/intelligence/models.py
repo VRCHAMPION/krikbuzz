@@ -282,20 +282,54 @@ class SummaryFactsBundle:
 
     def llm_payload(self) -> dict[str, Any]:
         """Compact facts sent to an LLM (never sends raw ball streams or user data)."""
-        return {
+        base: dict[str, Any] = {
             "cycle": self.cycle,
             "summaryType": self.summary_type,
             "innings": self.innings,
             "completed": self.completed,
             "teams": list(self.team_names),
-            "scores": self.scores,
-            "winner": self.winner,
-            "margin": self.margin,
-            "ballsRemaining": self.balls_remaining,
-            "target": self.target,
-            "resultText": self.result_text,
+            "battingTeam": self.batting_team,
+            "bowlingTeam": self.bowling_team,
             "facts": [
                 {"factKey": f.fact_key, "category": f.category, "text": f.text}
                 for f in self.facts[:8]
             ],
         }
+        if self.summary_type == "innings" and self.innings == 1:
+            scores_i1 = {k: v for k, v in self.scores.items() if k != "target"}
+            base.update(
+                {
+                    "inningsRole": "setting_target",
+                    "isChasing": False,
+                    "scores": scores_i1,
+                    "targetSetForOpposition": self.target,
+                }
+            )
+            return base
+        if self.summary_type == "innings" and self.innings == 2:
+            scores_i2 = {k: v for k, v in self.scores.items() if k != "target"}
+            base.update(
+                {
+                    "inningsRole": "chasing_target",
+                    "isChasing": True,
+                    "scores": scores_i2,
+                    "chaseTarget": self.target,
+                    "winner": self.winner,
+                    "margin": self.margin,
+                    "ballsRemaining": self.balls_remaining,
+                    "resultText": self.result_text,
+                }
+            )
+            return base
+        base.update(
+            {
+                "inningsRole": "completed_match" if self.completed else "match_in_progress",
+                "scores": self.scores,
+                "winner": self.winner,
+                "margin": self.margin,
+                "ballsRemaining": self.balls_remaining,
+                "target": self.target,
+                "resultText": self.result_text,
+            }
+        )
+        return base
