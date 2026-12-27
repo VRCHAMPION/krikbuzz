@@ -147,6 +147,35 @@ async def get_daily_totals(
     }
 
 
+async def get_daily_group_totals(
+    session: AsyncSession,
+    *,
+    usage_date: date,
+    features: tuple[str, ...],
+) -> dict[str, Any]:
+    """Sum daily spend/reservations across a group of features (e.g. background vs interactive)."""
+    if not features:
+        return {"spent_usd": _ZERO, "reserved_usd": _ZERO}
+    row = (
+        await session.execute(
+            text(
+                """
+                SELECT
+                  COALESCE(SUM(estimated_cost_usd), 0),
+                  COALESCE(SUM(reserved_cost_usd), 0)
+                FROM ai_usage_daily
+                WHERE usage_date = :d AND feature = ANY(:fs)
+                """
+            ),
+            {"d": usage_date, "fs": list(features)},
+        )
+    ).one()
+    return {
+        "spent_usd": Decimal(row[0]),
+        "reserved_usd": Decimal(row[1]),
+    }
+
+
 async def apply_reservation(
     session: AsyncSession,
     *,

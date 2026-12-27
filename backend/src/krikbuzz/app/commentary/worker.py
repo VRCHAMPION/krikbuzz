@@ -30,6 +30,7 @@ from krikbuzz.app.ai.budget import AIBudgetGuard
 from krikbuzz.app.live.payload import control_frame
 from krikbuzz.domain.commentary import (
     build_commentary_input,
+    build_compact_commentary_input,
     build_deterministic_commentary,
     is_priority_delivery,
     validate_batch_response,
@@ -59,10 +60,10 @@ COMMENTARY_BATCH_SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "seq": {"type": "integer"},
-                    "commentary": {"type": "string"},
+                    "s": {"type": "integer"},
+                    "c": {"type": "string"},
                 },
-                "required": ["seq", "commentary"],
+                "required": ["s", "c"],
                 "additionalProperties": False,
             },
         }
@@ -71,21 +72,13 @@ COMMENTARY_BATCH_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
-COMMENTARY_SYSTEM_PROMPT = """You are a crisp, lively live cricket commentator.
-For EACH delivery object in the input JSON array, write EXACTLY ONE concise sentence
-(about 6-18 words) in plain text and return it paired with the exact same `seq`.
-
-Rules:
-- Use ONLY facts explicitly present in THAT delivery's JSON object. Never mix facts across balls.
-- Never invent shot type/direction, field positions, delivery type (yorker, bouncer, slower ball),
-  bowling speed, pitch/swing/turn, crowd reaction, weather, stadium, emotions, previous-ball
-  comparisons, streaks, or milestones (fifty, hundred, record, maiden).
-- Mention "four"/"six"/"boundary" ONLY when `boundary` is 4 or 6.
-- Mention dismissal/wicket ONLY when `wicket` is non-null, using the exact `wicket.kind`.
-- On a run-out, never credit the bowler with the wicket.
-- On a wide, never credit runs to the batter.
-- Mention "wide", "no-ball", "bye", "leg-bye", or "free hit" ONLY when recorded for that ball.
-- No emojis, no markdown, no hashtags, no URLs, no extra commentary outside the JSON schema."""
+COMMENTARY_SYSTEM_PROMPT = (
+    "Live T20 commentator. Return 1 plain factual sentence (6-14 words) per input item "
+    "paired with its exact `s` in `items` as `c`. Use ONLY that item's facts; never mix balls. "
+    "No shot/delivery types, speeds, field positions, pitch, crowd, weather, emotions, streaks, "
+    "milestones, emojis, markdown, or URLs. four/six/boundary only if bd is 4 or 6; wicket only "
+    "if w present using exact kind; never credit bowler on run_out or batter on wide/bye/leg_bye."
+)
 
 PublishCallback = Callable[[list[tuple[int, str]]], Awaitable[None]]
 
@@ -370,7 +363,9 @@ class CommentaryWorker:
 
         expected_seqs = [j.seq for j in jobs]
         user_payload = json.dumps(
-            [facts_by_seq[s] for s in expected_seqs], separators=(",", ":"), ensure_ascii=False
+            [build_compact_commentary_input(facts_by_seq[s]) for s in expected_seqs],
+            separators=(",", ":"),
+            ensure_ascii=False,
         )
         max_tokens = min(1024, self._max_tokens_per_item * len(jobs) + 48)
         started = time.perf_counter()

@@ -156,6 +156,10 @@ class Settings(BaseSettings):
     ai_total_budget_usd: Decimal = Field(default=Decimal("10.00"), ge=0)
     ai_daily_budget_usd: Decimal = Field(default=Decimal("0.25"), ge=0)
     ai_emergency_reserve_usd: Decimal = Field(default=Decimal("1.00"), ge=0)
+    # Optional daily protection for interactive features (`moderation`, `ask`).
+    # Defaults to 0 for backwards compatibility; e.g. set 0.20 / 0.80 with daily=1.00.
+    ai_daily_interactive_reserve_usd: Decimal = Field(default=Decimal("0"), ge=0)
+    ai_daily_background_budget_usd: Decimal = Field(default=Decimal("0"), ge=0)
     ai_daily_request_limit: int = Field(default=0, ge=0)  # 0 = unlimited
     ai_daily_input_token_limit: int = Field(default=0, ge=0)
     ai_daily_output_token_limit: int = Field(default=0, ge=0)

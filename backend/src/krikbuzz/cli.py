@@ -126,6 +126,8 @@ def ai_preflight(settings: Settings) -> int:
         "totalBudgetUsd": str(settings.ai_total_budget_usd),
         "dailyBudgetUsd": str(settings.ai_daily_budget_usd),
         "emergencyReserveUsd": str(settings.ai_emergency_reserve_usd),
+        "dailyInteractiveReserveUsd": str(settings.ai_daily_interactive_reserve_usd),
+        "dailyBackgroundBudgetUsd": str(settings.ai_daily_background_budget_usd),
         "features": {
             name: {
                 "enabled": info["enabled"],
@@ -163,7 +165,10 @@ async def ai_smoke_test(settings: Settings, *, confirm_live: bool) -> int:
         ModerationOutput,
     )
     from krikbuzz.app.commentary.worker import COMMENTARY_BATCH_SCHEMA, COMMENTARY_SYSTEM_PROMPT
-    from krikbuzz.domain.commentary import validate_batch_response
+    from krikbuzz.domain.commentary import (
+        build_compact_commentary_input,
+        validate_batch_response,
+    )
     from krikbuzz.infra.llm import build_llm_router
 
     engine = create_engine(settings)
@@ -216,7 +221,11 @@ async def ai_smoke_test(settings: Settings, *, confirm_live: bool) -> int:
             c_resp = await router.generate_json(
                 "commentary",
                 system_prompt=COMMENTARY_SYSTEM_PROMPT,
-                user_payload=json.dumps([facts]),
+                user_payload=json.dumps(
+                    [build_compact_commentary_input(facts)],
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                ),
                 schema=COMMENTARY_BATCH_SCHEMA,
                 schema_name="ball_commentary_batch",
                 max_tokens=settings.ai_commentary_max_tokens,

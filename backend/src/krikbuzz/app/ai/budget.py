@@ -28,6 +28,8 @@ class BudgetPolicy:
     total_budget_usd: Decimal = Decimal("10.00")
     daily_budget_usd: Decimal = Decimal("0.25")
     emergency_reserve_usd: Decimal = Decimal("1.00")
+    daily_interactive_reserve_usd: Decimal = Decimal("0")
+    daily_background_budget_usd: Decimal = Decimal("0")
     daily_request_limit: int = 0
     daily_input_token_limit: int = 0
     daily_output_token_limit: int = 0
@@ -62,6 +64,8 @@ class BudgetPolicy:
             total_budget_usd=settings.ai_total_budget_usd,
             daily_budget_usd=settings.ai_daily_budget_usd,
             emergency_reserve_usd=settings.ai_emergency_reserve_usd,
+            daily_interactive_reserve_usd=settings.ai_daily_interactive_reserve_usd,
+            daily_background_budget_usd=settings.ai_daily_background_budget_usd,
             daily_request_limit=settings.ai_daily_request_limit,
             daily_input_token_limit=settings.ai_daily_input_token_limit,
             daily_output_token_limit=settings.ai_daily_output_token_limit,
@@ -178,6 +182,35 @@ class AIBudgetGuard:
                         > self.policy.daily_budget_usd
                     ):
                         raise LLMBudgetExceeded("Daily AI expenditure budget exhausted")
+                    if feature in {"commentary", "summary"} and (
+                        self.policy.daily_interactive_reserve_usd > 0
+                        or self.policy.daily_background_budget_usd > 0
+                    ):
+                        bg_totals = await ai_usage.get_daily_group_totals(
+                            session, usage_date=today, features=("commentary", "summary")
+                        )
+                        if (
+                            self.policy.daily_background_budget_usd > 0
+                            and bg_totals["spent_usd"] + bg_totals["reserved_usd"] + est_cost
+                            > self.policy.daily_background_budget_usd
+                        ):
+                            raise LLMBudgetExceeded("Daily background AI allocation exhausted")
+                        if (
+                            self.policy.daily_budget_usd > 0
+                            and self.policy.daily_interactive_reserve_usd > 0
+                        ):
+                            int_totals = await ai_usage.get_daily_group_totals(
+                                session, usage_date=today, features=("moderation", "ask")
+                            )
+                            int_used = int_totals["spent_usd"] + int_totals["reserved_usd"]
+                            reserve_left = max(
+                                _ZERO, self.policy.daily_interactive_reserve_usd - int_used
+                            )
+                            bg_ceiling = max(_ZERO, self.policy.daily_budget_usd - reserve_left)
+                            if daily["spent_usd"] + daily["reserved_usd"] + est_cost > bg_ceiling:
+                                raise LLMBudgetExceeded(
+                                    "Daily AI budget reserved for interactive moderation and Ask"
+                                )
                     if self.policy.total_budget_usd > 0:
                         # Protect emergency reserve from background commentary so interactive
                         # moderation and Ask requests retain headroom.
@@ -322,6 +355,8 @@ class AIBudgetGuard:
                 "totalBudgetUsd": str(self.policy.total_budget_usd),
                 "dailyBudgetUsd": str(self.policy.daily_budget_usd),
                 "emergencyReserveUsd": str(self.policy.emergency_reserve_usd),
+                "dailyInteractiveReserveUsd": str(self.policy.daily_interactive_reserve_usd),
+                "dailyBackgroundBudgetUsd": str(self.policy.daily_background_budget_usd),
                 "dailyRequestLimit": self.policy.daily_request_limit,
                 "dailyInputTokenLimit": self.policy.daily_input_token_limit,
                 "dailyOutputTokenLimit": self.policy.daily_output_token_limit,

@@ -267,6 +267,8 @@ def build_commentary_input(ball_payload: dict[str, Any]) -> dict[str, Any]:
     crease = ball_payload.get("crease") or {}
     striker_after = crease.get("striker")
     return {
+        "matchId": str(ball_payload.get("matchId") or "demo"),
+        "cycle": int(ball_payload.get("cycle", 1)),
         "seq": int(ball_payload["seq"]),
         "label": str(ball_payload["label"]),
         "innings": int(ball_payload["innings"]),
@@ -304,6 +306,49 @@ def build_commentary_input(ball_payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def build_compact_commentary_input(facts: dict[str, Any]) -> dict[str, Any]:
+    """Build a token-efficient short-key delivery dict preserving all grounding facts.
+
+    Uses unique roster surnames and omits null/default fields to cut LLM input tokens while
+    retaining explicit sequence ID (`s`), scoring, extras, free-hit, wicket, milestone, and
+    result facts.
+    """
+    score = facts.get("scoreAfter") or {}
+    item: dict[str, Any] = {
+        "s": int(facts["seq"]),
+        "ov": str(facts["label"]),
+        "b": _last_name(str(facts.get("batter") or "")),
+        "bw": _last_name(str(facts.get("bowler") or "")),
+        "rb": int(facts.get("runsOffBat", 0)),
+        "t": int(facts.get("totalRuns", 0)),
+        "sc": f"{int(score.get('runs', 0))}/{int(score.get('wickets', 0))}",
+    }
+    extra_type = str(facts.get("extraType") or "none")
+    if extra_type != "none":
+        item["ex"] = f"{extra_type}:{int(facts.get('extraRuns', 0))}"
+    boundary = facts.get("boundary")
+    if boundary in (4, 6):
+        item["bd"] = int(boundary)
+    if facts.get("isFreeHit"):
+        item["fh"] = 1
+    wicket = facts.get("wicket")
+    if isinstance(wicket, dict):
+        item["w"] = str(wicket.get("kind") or "out")
+        if wicket.get("playerOut"):
+            item["wo"] = _last_name(str(wicket["playerOut"]))
+    batter_after = facts.get("batterRunsAfter")
+    runs_bat = int(facts.get("runsOffBat", 0))
+    if isinstance(batter_after, int) and runs_bat > 0:
+        before = batter_after - runs_bat
+        if before < 100 <= batter_after or before < 50 <= batter_after:
+            item["br"] = batter_after
+    if facts.get("inningsEnd"):
+        item["ie"] = str(facts["inningsEnd"])
+    if facts.get("result"):
+        item["res"] = str(facts["result"])
+    return item
+
+
 def _allowed_numbers(facts: dict[str, Any]) -> set[int]:
     score = facts["scoreAfter"]
     nums: set[int] = {
@@ -315,9 +360,8 @@ def _allowed_numbers(facts: dict[str, Any]) -> set[int]:
         int(score["runs"]),
         int(score["wickets"]),
     }
-    for part in str(facts["label"]).split("."):
-        if part.isdigit():
-            nums.add(int(part))
+    for raw_num in _DIGIT_RE.findall(str(facts["label"])):
+        nums.add(int(raw_num))
     for part in str(score["overs"]).split("."):
         if part.isdigit():
             nums.add(int(part))
@@ -327,6 +371,9 @@ def _allowed_numbers(facts: dict[str, Any]) -> set[int]:
         nums.add(int(facts["target"]))
     if facts.get("batterRunsAfter") is not None:
         nums.add(int(facts["batterRunsAfter"]))
+    if facts.get("result"):
+        for raw_num in _DIGIT_RE.findall(str(facts["result"])):
+            nums.add(int(raw_num))
     return nums
 
 
@@ -462,7 +509,10 @@ def validate_commentary(text: str, facts: dict[str, Any]) -> tuple[bool, str | N
         int(facts.get("runsOffBat", 0)),
         int(facts.get("extraRuns", 0)),
     }
-    for m in re.finditer(r"\b([a-z]+|\d+)\s+(?:more\s+|extra\s+)?runs?\b", low):
+    # Exclude the verbatim engine-generated result string so winning margins like "won by 7 runs"
+    # are allowed without loosening per-ball "<N> runs" checks elsewhere in the sentence.
+    run_phrase_text = low.replace(str(facts["result"]).lower(), "") if facts.get("result") else low
+    for m in re.finditer(r"\b([a-z]+|\d+)\s+(?:more\s+|extra\s+)?runs?\b", run_phrase_text):
         token = m.group(1)
         if token.isdigit():
             val = int(token)
@@ -527,8 +577,9 @@ def validate_batch_response(
     for entry in items:
         if not isinstance(entry, dict):
             continue
-        raw_seq = entry.get("seq")
-        raw_text = entry.get("commentary")
+        # Accept compact keys {"s", "c"} and legacy keys {"seq", "commentary"}.
+        raw_seq = entry.get("s") if "s" in entry else entry.get("seq")
+        raw_text = entry.get("c") if "c" in entry else entry.get("commentary")
         if not isinstance(raw_seq, int) or isinstance(raw_seq, bool):
             continue
         if raw_seq not in expected_set:

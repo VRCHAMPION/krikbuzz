@@ -1,164 +1,139 @@
 # Krikbuzz Live
 
-A real-time T20 cricket match centre built around a continuous, deterministic Python simulation persisted in PostgreSQL 18, streamed over WebSockets with gap-free replay-to-live recovery, and paired with lock-safe over predictions, moderated fan chat, and grounded match Q&A.
+A real-time T20 cricket match centre powered by a continuous, deterministic Python simulation persisted in PostgreSQL 18, streamed over WebSockets with gap-free replay recovery, and paired with lock-safe over predictions, moderated fan chat, and grounded match Q&A.
 
-> **Important disclosure:** Match data is **simulated** by a seeded T20 cricket engine (fictional teams and players), clearly labeled `SIMULATED` on every screen. It is **not** a live real-world broadcast feed. External AI inference is **disabled by default** (`AI_PROVIDER=disabled`) and tested locally with deterministic mocks; live cloud deployment has not been provisioned yet.
+**Live Demo:** [https://krikbuzz.krrishbhanushali.tech](https://krikbuzz.krrishbhanushali.tech)
 
-**Contents:** [Preview](#product-preview) · [Problem & Solution](#problem-statement) · [Differentiators](#key-differentiators) · [Features](#main-features) · [Architecture](#architecture-overview) · [AI & Grounding](#ai-and-grounding) · [Quick Start](#quick-start-docker) · [Testing](#testing) · [Performance](#performance-and-scalability) · [Security](#security) · [Deployment](#deployment) · [Limitations](#known-limitations) · [Docs](#further-documentation)
+[![CI](https://github.com/VRCHAMPION/krikbuzz/actions/workflows/ci.yml/badge.svg)](https://github.com/VRCHAMPION/krikbuzz/actions/workflows/ci.yml)
+![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?logo=fastapi&logoColor=white)
+![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+
+> **Simulation disclosure:** All matches, teams, players, and deliveries are **simulated** by a seeded T20 cricket engine and labeled `SIMULATED` across the interface. This is not a live real-world broadcast feed.
+
+![Krikbuzz Live desktop match centre showing the live simulated T20 scoreboard, batter and bowler figures, over timeline, commentary, Match Recap, and prediction card](docs/assets/desktop-overview.png)
+
+**Contents:** [Preview](#product-preview) · [Problem & Solution](#problem-and-solution) · [Feature Status](#feature-status-matrix) · [Quick Start](#quick-start) · [Test Logins](#test-logins-and-judge-access) · [Tech Stack](#technology-stack) · [AI & Grounding](#ai-implementation) · [AI Usage Log](#ai-usage-log) · [Testing](#testing) · [Performance](#performance-and-scalability) · [Deployment](#deployment) · [Security](#security) · [Limitations](#known-limitations) · [Docs](#documentation-index)
 
 ---
 
 ## Product Preview
 
-![Krikbuzz Live desktop match centre showing a live simulated T20 scoreboard, batter/bowler figures, over timeline, immediate factual commentary, Match Recap, and prediction card](docs/assets/desktop-overview.png)
+Representative sanitized screenshots from the actual application (local verification captures; no real user data or secrets):
 
 | Mobile live centre | Dark theme |
 | --- | --- |
-| <img src="docs/assets/mobile-overview.png" alt="Mobile live match centre at 390px viewport with simulated badge and bottom navigation" width="280" /> | <img src="docs/assets/dark-overview.png" alt="Dark theme desktop live match centre" width="540" /> |
+| <img src="docs/assets/mobile-overview.png" alt="Mobile live match centre showing compact scoreboard, simulated badge, and bottom navigation" width="260" /> | <img src="docs/assets/dark-overview.png" alt="Dark theme desktop live match centre with scoreboard, timeline, and panels" width="540" /> |
 
-| Interactive analytics | Ask the Match with evidence | Catch Me Up | Generated share card |
+| Match statistics & analytics | Ask the Match with evidence | Catch Me Up | Generated share card |
 | --- | --- | --- | --- |
-| <img src="docs/assets/analytics.png" alt="Manhattan chart, worm chart, scoring breakdown, and phase freshness indicator" width="260" /> | <img src="docs/assets/ask-evidence.png" alt="Ask the Match displaying top scorer answer backed by exact delivery evidence" width="260" /> | <img src="docs/assets/catch-up.png" alt="Catch Me Up dialog showing exact from/to over range and recorded vs legal delivery counts" width="260" /> | <img src="docs/assets/share-card-square.png" alt="Generated 1:1 PNG share card with custom franchise crests and match statistics" width="220" /> |
+| <img src="docs/assets/analytics.png" alt="Manhattan chart, worm chart, scoring breakdown, and innings phase cutoff badge" width="240" /> | <img src="docs/assets/ask-evidence.png" alt="Ask the Match showing top scorer answer with expandable delivery evidence and asOfSeq" width="240" /> | <img src="docs/assets/catch-up.png" alt="Catch Me Up dialog displaying from/to over range and recorded vs legal delivery counts" width="240" /> | <img src="docs/assets/share-card-square.png" alt="Generated 1:1 PNG share card with custom franchise crests and match figures" width="220" /> |
+
+*Additional screens — live predictions, shared-rank leaderboard, fan chat, ball-by-ball commentary, and offline cached view — are live at [krikbuzz.krrishbhanushali.tech](https://krikbuzz.krrishbhanushali.tech). Separate static PNGs for those tabs are not committed in `docs/assets/`.*
 
 ---
 
-## Problem Statement
+## Problem and Solution
 
-Real-time sports applications frequently fail in three places: dropping or duplicating events across reconnects, letting concurrent prediction submissions race past over boundaries or double-score, and allowing language models to fabricate match statistics.
+### Why live cricket apps break
 
-## Proposed Solution
+- **Dropped and duplicated balls on reconnect:** Mobile fans lose connectivity mid-over; naive pub/sub drops deliveries or replays duplicates, corrupting displayed totals and strike order.
+- **Race conditions at over boundaries:** Concurrent predictions submitted as a new over begins can accept late picks or score an over twice if locks are missing.
+- **Unreliable AI sports commentary:** Unconstrained LLMs routinely invent strike rates, wickets, speeds, or player names when asked to summarize live play.
 
-Krikbuzz Live separates **authoritative match truth** from **presentation and language**:
+### How Krikbuzz Live solves it
 
-- A pure-Python T20 engine generates deterministic seeded deliveries (verified across 1,000 full matches / 234,359 balls with zero invalid states).
-- PostgreSQL 18 owns all durable state and allocates gap-free public sequence numbers (`seq`) under row locks (`SELECT ... FOR UPDATE`).
-- WebSockets perform register-before-read replay-to-live handover so disconnected fans recover every missed delivery without duplicates or gaps.
-- Language models never compute cricket numbers; pure Python computes all facts from a single `REPEATABLE READ` snapshot and guards optional phrasing with numeric validation.
+- **Single authoritative writer:** A pure-Python T20 engine generates deterministic seeded deliveries (verified across 10,000 matches / 2,336,650 balls with zero invalid states). PostgreSQL 18 allocates gap-free integer `seq` numbers under `SELECT ... FROM match_streams FOR UPDATE` so commit order equals broadcast order.
+- **Race-free replay-to-live handover:** WebSocket clients register their live buffer *before* the server reads high-water mark `H`, replay `(since, H]` strictly in order, then drain buffered live frames with `seq > H`. Clients apply deliveries only when `seq === lastApplied + 1` and merge HTTP snapshots monotonically on `(cycle, latestSeq)`.
+- **Truth separated from language:** Pure Python computes every statistic from a single `REPEATABLE READ` snapshot. Language models handle only micro-batched phrasing, chat moderation, and intent classification into 35 allowlisted intents, guarded by numeric, entity, and forbidden-claim validators.
 
-## Key Differentiators
+---
 
-- **Monotonic replay recovery:** Clients accept deliveries strictly when `seq === lastApplied + 1` and merge HTTP snapshots monotonically on `(cycle, latestSeq)`.
-- **Immediate factual commentary:** Every committed ball immediately shows verified factual delivery text (`Live facts` / `Match data` pill) until optional async commentary arrives — never blank `"pending..."` stalls.
-- **Evidence-backed Ask the Match:** 35 allowlisted intents across English, Hindi, and Hinglish returning `asOfSeq` and expandable supporting evidence, plus honest refusals for unsupported questions.
-- **Exact Catch Me Up deltas:** Block-by-block summaries distinguishing exact ball range (`From X.Y to A.B ov`), recorded deliveries, and legal deliveries.
-- **Offline-safe predictions:** When offline or reconnecting, predictions pause automatically (no speculative local queueing) while the static PWA shell displays the last saved public score.
-- **Low-memory production footprint:** Mode B (single backend + Caddy + external PostgreSQL, no Redis) peaked at `123.02 MiB` combined container memory during a 50-client local benchmark.
+## Feature Status Matrix
 
-## Main Features
+| ID | Feature | Current Status | Notes |
+| --- | --- | --- | --- |
+| **M1** | Signup, login, Bearer JWT auth, `fan`/`admin` roles, server-side authorization | **Implemented · Locally verified · Production verified** | Argon2id hashing, HS256 JWT (`sub`/`iss`/`aud`/`iat`/`exp`), DB-checked roles on every request; CLI-only admin creation |
+| **M2** | Persistent sequence-numbered deliveries, legal-ball overs, runs, wickets, run rate | **Implemented · Locally verified · Production verified** | Always-live `demo` match (`2.8s` cadence), `balls` table w/ SQL cricket invariants, full scorecards |
+| **M3** | WebSocket fan-out, ordered replay, reconnect recovery, live handover | **Implemented · Locally verified · Production verified (single-instance)** | `/ws?matchId=demo&since=<seq>`, `ball` frames carry integer `seq`, non-ball frames omit top-level `seq`; 50/500-client benchmarks are local only |
+| **M4** | Prediction buckets (`0-5`, `6-10`, `11+`), locking, duplicate prevention, scoring, leaderboard | **Implemented · Locally verified · Configurable/usable live** | `FOR SHARE` vs `FOR UPDATE` locking, `UNIQUE (user_id, cycle_id, innings, over_no)`, `10`/`3`/`0` scoring, bounded LRU+TTL leaderboard |
+| **M5** | Realtime fan chat, `5 msgs / 10s` rate limit, AI moderation, HTTP `422` on abuse | **Implemented · Locally verified · Requires active AI provider in prod** | Rolling PostgreSQL window, cursor pagination (`before`/`after`), blocklist `422` + fail-closed `503` when moderation provider is down/disabled |
+| **M6** | AI commentary, stored-data-grounded Ask the Match, unsupported refusal, validation | **Implemented · Locally verified · Live Azure (`priority` mode — partial-credit trade-off)** | High-impact deliveries (~35%) go to Azure `gpt-oss-120b`; routine deliveries use an AI-authored reusable template library (`563` templates, honestly labeled `deterministic`/`priority_template`) |
+| **M7** | Responsive UI, loading/empty/error states, keyboard & screen-reader support | **Implemented · Locally verified · Partial physical-device audit** | Broadcast desktop/mobile UI, dark mode, ARIA landmarks, skip links, focus management; NVDA/VoiceOver & physical phone passes still pending |
+| **G1** | Redis-backed multi-instance WebSocket architecture | **Implemented · Locally verified · Not enabled in current Mode B prod** | `EVENT_BUS=redis` verified locally with 2× backends + Redis 8 + Caddy failover (`9.78s`); production currently runs single-instance Mode B (`EVENT_BUS=local`) |
+| **G2** | AI innings summary with three highlights | **Implemented · Locally verified · Live Azure enabled** | `innings_summaries` table, 3 grounded highlights, deterministic EN/HI/Hinglish fallback when budget/provider unavailable |
+| **Bonus** | Wicket Web Push notifications | **Implemented · Locally verified · Requires additional configuration & browser permissions** | `push_subscriptions` + SSRF-allowlisted `pywebpush` sender; disabled by default unless VAPID keys are configured (`PUSH_ENABLED=true`) |
+| **Bonus** | Offline PWA scorecard | **Implemented · Locally verified · Not yet independently verified on physical iOS/Android** | Installable manifest + static-only service worker (`apiCount: 0`), saves public match snapshot only; offline disables predictions |
+| **Bonus** | Voice Ask the Match | **Implemented · Mocked in E2E · Requires browser permissions & physical-device testing** | Browser-native `SpeechRecognition` input (review before submit) + `speechSynthesis` playback; no server audio storage |
 
-| Area | What is implemented | Works with `AI_PROVIDER=disabled`? |
-| --- | --- | --- |
-| **Live simulated T20** | 4 fictional teams, automatic looping matches, legal/illegal balls, free hits, wickets, bowling caps, chase/tie/all-out results | Yes |
-| **Realtime feed & replay** | `WS /ws?matchId=demo&since=N`, heartbeats, gap detection, `match_transition`, HTTP streamed history | Yes |
-| **Scorecards & analytics** | Full batting/bowling cards, FoW, extras, Manhattan & worm charts, scoring breakdown, explicit lag cutoffs | Yes |
-| **Predictions & rankings** | `0-5` / `6-10` / `11+` over picks (`10`/`3`/`0` pts), `FOR SHARE` vs `FOR UPDATE` locking, idempotent settlement, Current & All-Time shared-rank leaderboards | Yes |
-| **Moderated fan chat** | Bearer-auth posting, rolling `5 msgs / 10s` rate limit, cursor-based history (`before=id` / `after=cursor`), fail-closed moderation | Rejects abusive blocklist (`422`); returns **`503 MODERATION_UNAVAILABLE`** otherwise (fail closed) |
-| **Ball-by-ball commentary** | Leader-only micro-batched worker (`ball_commentary`), grounding validator, immediate factual fallback | Yes (uses verified factual/template lines, never mislabeled as AI) |
-| **Ask the Match** | `POST /api/matches/{id}/ask`, 35 allowlisted intents, EN/HI/Hinglish parser, refusals & prompt-injection guard | Yes (deterministic parser + exact stats) |
-| **Match intelligence** | Innings & match summaries, highlights, turning points, Catch Me Up, archived cycle views | Yes (deterministic templates) |
-| **PWA, voice & sharing** | Installable manifest, static-only service worker, Web Speech STT/TTS, `1200×630` & `1080×1080` Canvas share cards, optional Web Push | Yes (push requires VAPID keys) |
-| **Auth & admin** | Argon2id signup/login, HS256 JWT, DB-checked `fan`/`admin` roles, CLI admin creation, `/status` diagnostics | Yes |
+> **Honesty notes:** Production uses a **hybrid `priority` commentary mode** (not separate live LLM calls for every routine ball) as a deliberate cost, latency, and availability trade-off; routine lines come from a reusable AI-authored template library labeled `deterministic`/`priority_template`, while high-impact deliveries invoke Azure `gpt-oss-120b`. The `50`-client Mode B and `500`-client Mode C benchmarks were executed **locally** in Docker Desktop — live Azure 50-client load testing and `100,000`-user capacity have **not** been tested.
 
-## Architecture Overview
+---
 
-See [`docs/architecture.md`](docs/architecture.md) for all 10 Mermaid architecture, sequence, and deployment diagrams.
-
-```mermaid
-flowchart LR
-  Browser["React 19 PWA"] -- "HTTPS / WSS" --> Caddy["Caddy 2"]
-  Caddy --> API["FastAPI (modular monolith)"]
-  API --> Domain["Pure Python Engines\n(cricket, ask, intel, predictions)"]
-  API --> PG[("PostgreSQL 18\n(17 tables)")]
-  API -. "Optional Mode A/C" .-> Redis[("Redis 8 Pub/Sub")]
-  API -. "Optional" .-> LLM["Azure OpenAI /\nOpenAI-compatible LLM"]
-```
-
-## AI and Grounding
-
-Detailed pipeline, examples, refusal behavior, and risks: [`docs/ai-architecture.md`](docs/ai-architecture.md).
-
-- **Not trained / no vector RAG:** Uses structured JSON intent classification + pure-Python calculation + numeric grounding validation.
-- **Fail-closed chat moderation:** Provider outages return `503` without approving unmoderated chat or disrupting the live feed.
-- **Budget guard:** Durable `ai_budget_state` and `ai_usage_daily` tables enforce USD caps and track token/cost usage across restarts.
-
-## Technology Stack
-
-| Layer | Technologies |
-| --- | --- |
-| Backend | Python 3.14, FastAPI, Pydantic Settings, SQLAlchemy 2 (async) + `asyncpg`, Alembic (`0009_push_subscriptions`), Argon2id, PyJWT, structured JSON logging |
-| Data | PostgreSQL 18 (source of truth), Redis 8 (optional Pub/Sub doorbell only) |
-| Frontend | React 19, TypeScript (strict), Vite 8, Tailwind CSS 4, React Router, TanStack Query, Recharts (lazy-loaded) |
-| Edge & Ops | Caddy 2, Docker Compose (Modes A/B/C), GitHub Actions (`ci.yml`, manual `images.yml`) |
-| Quality | Ruff, mypy (strict), pytest + pytest-asyncio, ESLint, Prettier, Vitest + Testing Library, Playwright E2E |
-
-## Quick Start (Docker)
+## Quick Start
 
 ### Prerequisites
 
-- Docker Desktop / Docker Engine with Compose v2
-- Optional (for host tests): [`uv`](https://docs.astral.sh/uv/) + Python 3.14, Node.js 24 (22.12+ min)
+- **Docker Desktop** (Windows/macOS) or **Docker Engine** with Compose v2 (Linux)
+- Optional for running tests/builds directly on host: [`uv`](https://docs.astral.sh/uv/) + **Python 3.14**, **Node.js 24** (`>=22.12.0` required)
 
-### 1. Clone and configure
-
-**PowerShell (Windows):**
+### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/VRCHAMPION/krikbuzz.git krikbuzz-live
-cd krikbuzz-live
+git clone https://github.com/VRCHAMPION/krikbuzz.git
+cd krikbuzz
 Copy-Item .env.example .env
-# Edit .env and set POSTGRES_PASSWORD (and optional JWT_SECRET). Never commit .env.
+
+# Edit .env and set a strong local POSTGRES_PASSWORD (and optional JWT_SECRET).
+# Never commit .env.
 docker compose up --build
 ```
 
-**Bash (Linux / macOS):**
+### Linux / macOS (Bash)
 
 ```bash
-git clone https://github.com/VRCHAMPION/krikbuzz.git krikbuzz-live
-cd krikbuzz-live
+git clone https://github.com/VRCHAMPION/krikbuzz.git
+cd krikbuzz
 cp .env.example .env
+
 # Set POSTGRES_PASSWORD (e.g. openssl rand -hex 24) and JWT_SECRET (openssl rand -base64 48)
 docker compose up --build
 ```
 
-| Service | Local URL | Notes |
+### Local Service URLs
+
+| Service | URL | Purpose |
 | --- | --- | --- |
-| Web app | `http://localhost:5173` | Live match centre (Vite proxies `/api` and `/ws`) |
-| Diagnostics | `http://localhost:5173/status` | Health, readiness, simulator status |
-| Health / Ready | `http://localhost:8000/api/health`, `/api/ready` | `200` when PostgreSQL is reachable |
-| OpenAPI (dev) | `http://localhost:8000/api/docs` | Disabled when `APP_ENV=production` |
-| PostgreSQL | `127.0.0.1:5433` | Loopback only |
+| Frontend (Vite) | `http://localhost:5173` | Live match centre (proxies `/api` and `/ws` to backend) |
+| Status diagnostics | `http://localhost:5173/status` | Live health, readiness, and simulator status |
+| Backend health | `http://localhost:8000/api/health` | Exact contract: `{"status":"ok"}` |
+| Backend readiness | `http://localhost:8000/api/ready` | `{"ready":true}` (`503` when DB/Redis unavailable) |
+| OpenAPI docs (dev) | `http://localhost:8000/api/docs` | Disabled automatically when `APP_ENV=production` |
+| PostgreSQL 18 | `127.0.0.1:5433` | Loopback-only local database |
 
-Stop with `docker compose down` (omit `-v` to keep database data). For optional distributed Redis mode:
+### Common Commands
 
-```powershell
-$env:EVENT_BUS = "redis"
-docker compose --profile redis up --build
+```bash
+# Run migrations manually (compose also runs the `migrate` service automatically)
+docker compose exec backend alembic upgrade head
+
+# Stop containers while preserving database data
+docker compose down
+
+# Optional: start distributed Redis mode (G1)
+EVENT_BUS=redis docker compose --profile redis up --build
 ```
 
-Create an administrator (CLI only, never via public signup):
-
-```powershell
-docker compose exec backend python -m krikbuzz.cli create-admin --email admin@example.com --name "Local Admin"
-```
-
-## Configuration
-
-Copy `.env.example` (development) or `.env.production.example` (production). Key groups:
-
-- **Database:** `POSTGRES_PASSWORD`, `DATABASE_URL`, `TEST_DATABASE_URL`, `DB_SSL_MODE` (`verify-full` default in external modes).
-- **Security:** `JWT_SECRET` (≥ 32 bytes; required in production), `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`.
-- **Simulation:** `SIMULATOR_ENABLED`, `SIMULATOR_INTERVAL_MS` (default `2800`), `EVENT_BUS` (`local` or `redis`).
-- **AI (optional):** `AI_PROVIDER` (`disabled` | `openai_compatible` | `azure_openai`), `AZURE_OPENAI_*` / `AI_*`, `AI_BUDGET_ENABLED`, `AI_TOTAL_BUDGET_USD`, `AI_DAILY_BUDGET_USD`. Never place AI keys in frontend variables.
-- **Push (optional):** `PUSH_ENABLED`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
-
-## Running Locally (Without App Containers)
+### Running Host Processes (Without App Containers)
 
 ```powershell
 docker compose up -d postgres
 
 # Terminal 1 — Backend
 cd backend
-uv sync
+uv sync --frozen
 $env:DATABASE_URL = "postgresql+asyncpg://krikbuzz:<your-password>@127.0.0.1:5433/krikbuzz"
 uv run alembic upgrade head
 uv run uvicorn --factory krikbuzz.main:create_app --app-dir src --reload
@@ -169,9 +144,106 @@ npm ci
 npm run dev
 ```
 
-*(Behind TLS-inspecting proxies, use `uv sync --system-certs` and `$env:NODE_OPTIONS = "--use-system-ca"`.)*
+*(Behind TLS-inspecting corporate/campus proxies, pass `uv sync --system-certs` and `$env:NODE_OPTIONS = "--use-system-ca"`.)*
+
+### Troubleshooting
+
+- **`POSTGRES_PASSWORD` missing error:** Set a non-empty `POSTGRES_PASSWORD` in `.env`. Note changing it later does not rotate an already-initialized PostgreSQL volume password.
+- **`503 MODERATION_UNAVAILABLE` on chat locally:** Expected when `AI_PROVIDER=disabled` (fail-closed moderation). Configure `azure_openai` or `openai_compatible` in `.env` to enable live AI moderation.
+- **Port `5433` already in use:** Change `POSTGRES_HOST_PORT` in `.env` and match it in `DATABASE_URL` / `TEST_DATABASE_URL`.
+
+---
+
+## Test Logins and Judge Access
+
+No hardcoded passwords, shared admin credentials, or seeded accounts are committed to this repository.
+
+- **Works without signing in:** Live match centre, full scorecards, Manhattan/worm charts, ball-by-ball commentary, Catch Me Up, match recaps, public leaderboard, read-only fan chat history, Ask the Match, and share cards.
+- **Testing authenticated features (predictions, posting chat, personal history):**
+  1. Open [https://krikbuzz.krrishbhanushali.tech](https://krikbuzz.krrishbhanushali.tech) (or `http://localhost:5173`).
+  2. Click **Sign in** → **Create account** and register any throwaway test email (8–128 char password, display name), or call `POST /api/auth/signup` with `{"email","password","name"}`.
+  3. Sign in via the UI or `POST /api/auth/login` to receive a Bearer JWT (`24h` TTL).
+  4. Use **Predictions** during an open over window, post in **Fan Chat** (subject to `5 msgs / 10s` and AI moderation), and view **Leaderboard** rankings.
+- **Creating a local administrator (CLI only — never via public signup):**
+  ```bash
+  docker compose exec backend python -m krikbuzz.cli create-admin --email admin@example.com --name "Local Admin"
+  ```
+  The CLI prompts interactively for the password (hidden input) and assigns role `admin` directly in PostgreSQL.
+
+*(Note: Pre-provisioned reusable judge login credentials are not stored in the repository to prevent credential exposure.)*
+
+---
+
+## Technology Stack
+
+| Layer | Technologies & Versions | Purpose |
+| --- | --- | --- |
+| **Backend** | Python `3.14`, FastAPI `0.168`, Uvicorn `0.58`, Pydantic Settings `2.10+`, HTTPX `0.29` | Async REST/WebSocket API, strict validation, bounded LLM HTTP client |
+| **Persistence** | PostgreSQL `18`, SQLAlchemy `2.1` (async), `asyncpg` `0.32`, Alembic `1.20` | Authoritative match state, row locks, 17 tables, 9 migrations |
+| **Realtime / Scale** | Native WebSockets, Redis `8` (optional `redis` client `8.x`) | Single-instance `LocalBus` + optional cross-instance Pub/Sub doorbell |
+| **Auth & Push** | `argon2-cffi` `25.1+`, `pyjwt` `2.15+`, `pywebpush` `2.5+` | Password hashing, HS256 Bearer JWTs, optional SSRF-guarded Web Push |
+| **Frontend** | React `19.3`, TypeScript `~6.0` (strict), Vite `8.4`, Tailwind CSS `4.3`, React Router `8.5`, TanStack Query `5.108`, Recharts `3.11`, Lucide icons, Fontsource Inter / Plus Jakarta Sans / Barlow Condensed | Responsive broadcast UI, monotonic WS reducer, lazy charts, PWA shell |
+| **AI Runtime** | Azure AI Foundry, `gpt-oss-120b` (`GlobalStandard`), optional OpenAI-compatible endpoints | Priority commentary, chat moderation, Ask intent extraction, summaries |
+| **Infrastructure** | Docker Compose (Modes A/B/C), Caddy `2`, Azure Linux VM & PostgreSQL Flexible Server (`Standard_B2ats_v2`, Korea Central) | Automatic HTTPS (HTTP/2 + HTTP/3), static serving, TLS `verify-full` |
+| **Tooling** | `uv`, Ruff, mypy (strict), pytest, Hypothesis, ESLint, Prettier, Vitest, Testing Library, GitHub Actions (incl. Gitleaks) | Automated linting, typing, testing, Compose checks, secret scanning |
+
+---
+
+## AI Implementation
+
+Full pipeline diagrams and edge-case rules: [`docs/ai-architecture.md`](docs/ai-architecture.md).
+
+- **Ball-by-ball commentary (`app/commentary/worker.py`, `domain/commentary/`):**
+  - Every committed ball immediately gets a pending `ball_commentary` row without blocking the live delivery transaction.
+  - The client renders immediate factual text (`factualCommentary.ts`, tagged `Live facts`/`Match data`) until async commentary arrives.
+  - **`priority` mode (active production default)** publishes routine balls immediately using an AI-authored reusable library of **563 grounded templates** (`domain/commentary/templates.py`, selected via cross-process `blake2b` coprime permutations and honestly tagged `provider="deterministic"`, `model="priority_template"`). High-impact deliveries (~35% in 1,000-match simulation: wickets, 4s/6s, 50/100 milestones, end-of-over, live close chases, innings/match end) are micro-batched to the LLM with compact short-key payloads (`s`, `c`). **`all` mode** sends every delivery through micro-batched LLM generation.
+  - Grounding validator (`grounding.py`) enforces length, plain text, wicket/dismissal accuracy, boundary/extra rules, run counts, allowed numbers (including `Wd`/`Nb` delivery labels and verbatim authoritative match `result.text`), active roster players, and context-aware forbidden-phrase checks (rejecting attached/separated speeds like `90mph`, `90 mph`, `150km/h`, `150 km/h` while avoiding false positives on player names such as `Mpho Sithole` or ordinary words like `triumph`, `strain`, `winding`, `recorded`).
+  - Rejected or malformed responses (`LLMMalformedResponse`) retry at most once (immediate fallback on `content_filter`) before writing claim-token-fenced deterministic fallback text (`validation_fallback`).
+- **Chat moderation (`app/chat/moderation.py`):** High-precision reject-only blocklist fast path + JSON-delimited LLM verdict (`HTTP 422` on abuse). Provider outages fail closed (`HTTP 503 MODERATION_UNAVAILABLE`).
+- **Ask the Match (`app/ask/service.py`, `domain/ask/`):** Opens a single `REPEATABLE READ` `MatchSnapshot`, classifies into **35 allowlisted intents** (LLM when enabled, deterministic English/Hindi/Hinglish parser otherwise), computes exact facts in pure Python with `evidenceSeqs` and `asOfSeq`, and refuses future predictions, external cricket facts, unknown players, earlier cycles, and prompt-injection attempts. Optional LLM phrasing (`AI_ASK_PHRASE_ENABLED`) is validated numerically before display.
+- **Innings & match summaries (`app/intelligence/`):** Persists grounded recaps with three highlights in `innings_summaries`, falling back cleanly to deterministic EN/HI/Hinglish templates.
+- **Budget & cost controls (`app/ai/budget.py`, `infra/db/ai_usage.py`):** Atomic PostgreSQL reservations (`ai_budget_state` + `ai_usage_daily`), exact `Decimal` cost accounting (handling inclusive `cached_tokens` and `reasoning_tokens` without double-counting, plus optional exclusive mode), optional daily interactive reserve (`AI_DAILY_INTERACTIVE_RESERVE_USD`) and background cap (`AI_DAILY_BACKGROUND_BUDGET_USD`) protecting `moderation`/`ask` from background `commentary`/`summary` spend, circuit breakers, bounded concurrency semaphores, and graceful deterministic fallback on exhaustion.
+- **Cached & persisted responses:** Commentary and summaries persist in PostgreSQL; Ask uses bounded in-memory LRU+TTL caches for intents and answers keyed by `(cycle, normalized_question)`.
+- **Future AI improvements:** Larger micro-batches / longer wait windows to raise batch density, semantic multi-turn follow-ups, and automated live-provider eval suites.
+
+---
+
+## AI Usage Log
+
+### Development-Time AI Tools
+
+| Tool | Purpose | Engineering Tasks Assisted | Verification Performed | Human Review / Responsibility |
+| --- | --- | --- | --- | --- |
+| **Kiro** | Spec & design workspace | Requirements analysis and architecture planning documents | Reviewed specs against actual codebase and official API contract | Final scope decisions, priorities, and technical trade-offs owned by developer |
+| **Antigravity** | Coding & audit assistant | Implementation assistance, debugging, regression test authoring, deployment troubleshooting, security/hygiene audits, and documentation drafting | All changes validated via `pytest` (822 tests), `vitest` (124 tests), `ruff`, `mypy`, `eslint`, `tsc`, `vite build`, Docker build, Compose config, and `git diff` review | Developer reviewed diffs, approved commits/deployments, handled manual disclosures and walkthrough preparation |
+| **ChatGPT** | Engineering Q&A & review | Code review discussions, debugging hypotheses, architecture explanations, and technical documentation editing | Cross-checked suggestions directly against source code, PostgreSQL behavior, and automated test output | Developer retains full ownership and understanding of every shipped component |
+
+*(No raw prompt transcripts, private chat logs, or unverified model version claims are included.)*
+
+### Runtime AI Usage
+
+| Runtime Service | Model / Deployment | Features Powered | Guardrails & Controls |
+| --- | --- | --- | --- |
+| **Azure AI Foundry** | `gpt-oss-120b` (`GlobalStandard`) | Priority ball commentary, chat moderation, Ask intent classification, innings/match summaries | Strict JSON schemas, numeric/entity grounding validation, fail-closed chat `503`, `Decimal` durable budget guard (`ai_budget_state` + `ai_usage_daily`), automatic deterministic fallback on commentary/Ask/summaries |
+
+---
 
 ## Testing
+
+### Verified Release Baseline (`7f40280`)
+
+| Suite | Environment | Verified Result |
+| --- | --- | --- |
+| **Backend (`pytest`)** | Isolated `postgres:18-alpine` + `redis:8-alpine`, `REQUIRE_DB=1` | **`822 passed · 0 failed · 0 skipped`** (`232.72s`) |
+| **Frontend (`vitest run`)** | Standalone jsdom | **`124 passed · 0 failed · 0 skipped`** (`18` files, `12.00s`) |
+| **Combined automated suite** | — | **`946 passed · 0 failed · 0 skipped`** |
+| **Ask deterministic eval** | `tests/ai/ask_fix_v3_eval.json` *(included inside the 822 backend tests — not double-counted)* | **`105/105` passed** (`intentAccuracy: 1.0`, `correctRefusalRate: 1.0`, `0` unsupported accepted) |
+| **Cricket engine offline verification** | Pure Python, `--matches 10000 --seed 2026` | **`10,000/10,000` completed**, **`2,336,650` deliveries**, **`0` failed**, **`0` invalid states** (`393.0s`) |
+| **Static checks & builds** | Local host + Docker | `ruff check`/`format`, `mypy` (125 files), `eslint`, `prettier`, `tsc --noEmit`, `vite build`, `Dockerfile.prod` build, all Compose configs, `bash -n deploy/*.sh`, `npm audit --omit=dev` (`0` vulns) — **all exit `0`** |
+
+*(Live production endpoints are checked separately via passive HTTP probes — `/api/health`, `/api/ready`, `/api/freshness`, and TLS/security headers — without running load tests or mutating production data.)*
+
+### Reproducing Locally
 
 ```powershell
 # Backend (uses dedicated *_test database; refuses non-*_test DBs)
@@ -180,12 +252,13 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 $env:REQUIRE_DB = "1"
-uv run pytest -v -rs
-# Set $env:REDIS_TEST_URL to also run the 8 Redis integration tests
+$env:TEST_DATABASE_URL = "postgresql+asyncpg://krikbuzz:<your-password>@127.0.0.1:5433/krikbuzz_test"
+uv run pytest -ra -q
+# Optional: set $env:REDIS_TEST_URL = "redis://127.0.0.1:6379/0" to include Redis tests
 
-# Cricket engine offline invariant verification (1,000 matches)
+# Offline cricket invariant simulation (10,000 matches)
 $env:PYTHONPATH = "src"
-uv run python -m krikbuzz.domain.cricket.verify --matches 1000 --seed 2026
+uv run python -m krikbuzz.domain.cricket.verify --matches 10000 --seed 2026 --json
 
 # Frontend
 cd frontend
@@ -196,44 +269,80 @@ npm test
 npm run build
 ```
 
+---
+
 ## Performance and Scalability
 
-All measurements below are **local Docker Desktop** results (not measured Azure cloud performance):
+- **Continuous delivery cadence:** One simulated delivery every `2.8 s` (`SIMULATOR_INTERVAL_MS=2800`) → `~30,857` deliveries/day.
+- **Hub fan-out & backpressure:** Each WebSocket subscriber has a bounded queue (`put_nowait`, zero head-of-line blocking); slow consumers close cleanly (`4408`) and recover with `since`. Serialized frames are shared across subscribers (`--ws-per-message-deflate false`).
+- **Durability & recovery:** PostgreSQL `simulator_leases` enforces single-writer epoch fencing; `outbox_events` publishes post-commit control frames reliably; `LocalBus` handles single-instance fan-out and `RedisBus` adds cross-instance Pub/Sub for Mode A/C.
+- **Database pools:** Mode B uses `DB_POOL_SIZE=3`, `DB_MAX_OVERFLOW=5` (max `8` runtime connections); Alembic uses `NullPool`.
+- **Verified local Docker Desktop benchmarks (NOT live Azure load tests):**
+  - Mode B (1 GiB profile, `50` WS clients, `185.9s`): `3,200/3,200` deliveries (`0` gaps/dups/OOO, `10` reconnects), p50 `14.6 ms` / p99 `113.5 ms`, peak `123.02 MiB` combined app memory.
+  - Mode C (2× backend + Redis 8 + Caddy): up to **`500` WS clients locally** (`6,000/6,000` deliveries, p99 `227.4 ms`, `8` PG conns); leader failover `9.78s` with `0` gaps.
+- **100,000 concurrent fans:** **Not tested and not supported on the single 1 GiB VM.** Scaling to 100k requires horizontal WebSocket edge nodes, sharded Pub/Sub (or Kafka/NATS), CDN snapshot caching, read replicas, PgBouncer, and dedicated egress capacity. See [`docs/performance.md`](docs/performance.md).
 
-- **Cricket engine:** `1,000/1,000` matches (`234,359` deliveries), `0` failed, `0` invalid states (`44.9s`).
-- **Mode B (1 GiB profile, `backend 480m` + `caddy 96m`):** `50` WS clients, `185.9s`, `3,200/3,200` deliveries (`0` gaps/dups/OOO, `10` reconnects), p50 `14.6 ms` / p99 `113.5 ms`, peak **`123.02 MiB`** combined, max `4` PG connections, `0` restarts/OOM.
-- **Mode C (2× backend + Redis 8):** Up to `500` WS clients locally (`6,000/6,000` deliveries, p99 `227.4 ms`, `8` PG connections); Caddy leader failover `9.78s` with `0` gaps.
-- **100,000 concurrent fans:** **Not tested.** See [`docs/performance.md`](docs/performance.md) for capacity math and required horizontal architecture changes.
-
-## Security
-
-Argon2id hashing, HS256 JWT validation, DB-enforced roles, ASGI body-size caps, PostgreSQL rate counters, strict `/ws` Origin checks, SSRF-guarded Web Push validation, `verify-full` DB TLS in external modes, non-root read-only containers, and `0` production vulnerabilities in `npm audit --omit=dev`. Full summary and missing local scanner disclosures (`bandit`, `pip-audit`, `trivy`, `gitleaks`): [`docs/security.md`](docs/security.md).
+---
 
 ## Deployment
 
-Production Docker Compose stacks exist for **Mode A** (`compose.prod.yaml`), **Mode B** (`compose.prod.extdb.yaml`, external PG, no Redis), and **Mode C** (`compose.prod.extdb-scale.yaml`). No cloud deployment is live yet.
+Current production runs **Mode B** (`compose.prod.extdb.yaml`):
 
-- Operational runbook: [`deploy/README.md`](deploy/README.md)
-- Azure for Students preparation plan: [`docs/deployment-azure.md`](docs/deployment-azure.md)
+- **Region & VM:** Azure **Korea Central** · `Standard_B2ats_v2` Linux VM (2 vCPU, 1 GiB RAM, Ubuntu 24.04 LTS, Standard SSD LRS OS disk, static public IPv4)
+- **Database:** Azure Database for PostgreSQL Flexible Server (`Standard_B2ats_v2`, 2 vCores, 32 GiB storage, **PostgreSQL 18**, enforced TLS `verify-full`)
+- **Edge & HTTPS:** Caddy 2 serving static SPA + reverse-proxying `/api/*` and `/ws` with automatic Let's Encrypt HTTPS (HTTP/2 + HTTP/3) on `https://krikbuzz.krrishbhanushali.tech`
+- **Event Bus & AI:** Single-instance `EVENT_BUS=local` + Azure AI Foundry `gpt-oss-120b` (`GlobalStandard`, `priority` commentary mode, durable budget cap)
+- **Operations:** `./deploy/backup.sh` and `./deploy/restore.sh` (automatically pass `PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt` for `verify-full`/`verify-ca` inside `postgres:18-alpine`), `./deploy/rollback.sh`, and `./deploy/verify.sh`.
+
+Runbooks: [`deploy/README.md`](deploy/README.md) · [`docs/deployment-azure.md`](docs/deployment-azure.md). *(IPs, credentials, subscription details, and billing records are intentionally excluded.)*
+
+---
+
+## Security
+
+Defensive controls implemented (not a guarantee of zero vulnerabilities):
+
+- **Authentication & RBAC:** Argon2id password hashing (OWASP minimum profile + bounded threadpool + unknown-email decoy verification), HS256-only JWTs requiring ≥32-byte `JWT_SECRET` in production, DB-enforced `fan`/`admin` roles.
+- **Input & rate limits:** Strict Pydantic validation, ASGI `BodySizeLimitMiddleware` (`16 KB` general, `4 KB` `/ask`), PostgreSQL-backed rate limits (`5 / 10s` rolling chat window, login/signup caps, Ask limits).
+- **WebSocket & proxy hardening:** Pre-accept `/ws` Origin validation (`1008` rejection for disallowed browser origins), `TRUSTED_PROXIES` scoping for `X-Forwarded-For`, strict CSP / HSTS / `X-Frame-Options: DENY` / `nosniff` / `Permissions-Policy`.
+- **AI & push safety:** Fail-closed chat moderation (`503`), JSON-delimited prompt-injection containment, SSRF-allowlisted Web Push endpoints (blocking raw IPs and private/metadata DNS targets).
+- **Database, secrets & containers:** `verify-full` PostgreSQL TLS in external modes, `SecretStr` + log redaction, `.gitignore`/`.dockerignore` protecting `.env*` and `*.tar*`, non-root `uid 10001` read-only containers with `cap_drop: [ALL]` and `no-new-privileges`, Gitleaks configured in GitHub Actions.
+
+Full details and scanner disclosures: [`docs/security.md`](docs/security.md).
+
+---
 
 ## Known Limitations
 
-- Match feed is simulated; no real cricket data feed is connected.
-- External LLM provider (`AI_PROVIDER`), managed cloud PostgreSQL TLS, and public HTTPS deployment are not yet provisioned or live-verified.
-- Real-device iOS/Android PWA installation, OS Web Push delivery, and microphone `SpeechRecognition` remain untested on physical phones.
-- `GET /api/matches/{id}/balls?since=0` streams full history to satisfy the contract and would require egress controls over multi-month retention.
-- Local CI status and `bandit`/`pip-audit`/`trivy`/`gitleaks` CLIs were unavailable in this environment (Gitleaks runs in GitHub Actions).
-- `localStorage` JWT storage follows the Bearer organizer contract (`ADR-011`).
+- **Simulated feed:** No real-world cricket API is connected; all matches use fictional teams and deterministic randomness.
+- **Current Mode B budget & single-instance scope:** Single backend runs `EVENT_BUS=local` (no Redis in prod). Under the conservative daily AI cap, `priority` commentary may transition cleanly to deterministic `budget_fallback` lines late in the UTC day rather than overspending.
+- **Unbounded `/balls?since=0` history:** Preserved for contract compatibility when `limit` is omitted (opt-in `?limit=1..100000` is supported); live clients always use snapshot + `/ws?since=latestSeq`.
+- **Unverified physical devices & local security binaries:** Real iOS/Android PWA installation, OS Web Push delivery, microphone STT, NVDA/VoiceOver pass, and local `bandit`/`pip-audit`/`trivy`/`gitleaks` CLIs were not executed on this workstation (Gitleaks runs in CI).
+- **Historical `localStorage` JWT trade-off (`ADR-011`):** Matches the required `Authorization: Bearer` API contract; mitigated via strict CSP and React plain-text escaping.
 
-## Further Documentation
+---
 
-- [Architecture & Diagrams](docs/architecture.md)
-- [AI Architecture & Grounding](docs/ai-architecture.md)
-- [API & WebSocket Reference](docs/api.md)
-- [Database Schema & Migrations](docs/database.md)
-- [Performance & Scalability](docs/performance.md)
-- [Security Controls & Hygiene](docs/security.md)
-- [Requirements Traceability Audit (99 reqs / 535 ACs)](docs/requirements-traceability.md)
-- [Azure Deployment Plan](docs/deployment-azure.md)
-- [Competition Demo Guide & 600-Char Description](docs/demo-guide.md)
-- Operational deep dives: [`deploy/LOW_MEMORY.md`](deploy/LOW_MEMORY.md) · [`deploy/SCALING_AND_RELIABILITY.md`](deploy/SCALING_AND_RELIABILITY.md) · [`deploy/AI_OPERATIONS.md`](deploy/AI_OPERATIONS.md) · [`deploy/MATCH_INTELLIGENCE.md`](deploy/MATCH_INTELLIGENCE.md) · [`deploy/PWA_AND_BROWSER_FEATURES.md`](deploy/PWA_AND_BROWSER_FEATURES.md)
+## Future Improvements
+
+- **Horizontal WebSocket edge scaling:** Multi-node gateway fleet behind L4/L7 load balancer, sharded Pub/Sub, CDN-cached snapshots, and read replicas.
+- **AI batch efficiency:** Higher micro-batch sizes/wait windows and expanded multilingual evaluation sets to keep AI commentary active longer within low daily caps.
+- **Observability:** OpenTelemetry traces, Prometheus metrics, and automated uptime/budget alerting dashboards.
+- **Device & accessibility testing:** Physical iOS/Android PWA, Web Push, microphone STT, and full screen-reader verification.
+- **Higher availability:** Multi-instance Mode C with managed Redis and automated regional failover drills.
+- **Richer analytics:** Win-probability modeling, matchup histories, and partnership phase comparisons.
+
+---
+
+## Documentation Index
+
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** — Full system architecture, data model, 10 Mermaid diagrams, trade-offs, and core design Q&As
+- **[docs/architecture.md](docs/architecture.md)** — Detailed modular-monolith diagrams and ADR summary
+- **[docs/database.md](docs/database.md)** — 17-table schema, ER diagram, migrations (`0001`–`0009`), and constraints
+- **[docs/ai-architecture.md](docs/ai-architecture.md)** — Grounding, moderation, Ask, commentary, and budget guard deep dive
+- **[docs/api.md](docs/api.md)** — Complete REST & WebSocket `/ws` contract reference
+- **[docs/performance.md](docs/performance.md)** — Local benchmarks, capacity arithmetic, and 100k scaling path
+- **[docs/security.md](docs/security.md)** — Security controls, CI workflow, and scanner disclosures
+- **[docs/deployment-azure.md](docs/deployment-azure.md)** — Production Mode B Azure topology and TLS runbook
+- **[docs/requirements-traceability.md](docs/requirements-traceability.md)** — Requirement-by-requirement traceability matrix
+- **[deploy/README.md](deploy/README.md)** — Modes A/B/C Compose operations, backup/restore, rollback
+- Operational guides: [`deploy/LOW_MEMORY.md`](deploy/LOW_MEMORY.md) · [`deploy/SCALING_AND_RELIABILITY.md`](deploy/SCALING_AND_RELIABILITY.md) · [`deploy/AI_OPERATIONS.md`](deploy/AI_OPERATIONS.md) · [`deploy/MATCH_INTELLIGENCE.md`](deploy/MATCH_INTELLIGENCE.md) · [`deploy/PWA_AND_BROWSER_FEATURES.md`](deploy/PWA_AND_BROWSER_FEATURES.md)

@@ -1,28 +1,70 @@
-"""Contextual, strictly grounded deterministic commentary for routine balls and fallbacks.
+"""Contextual, strictly grounded deterministic commentary and priority-event classification.
 
-Rules:
-- Derived exclusively from the authoritative delivery JSON (`build_commentary_input` fields).
-- Never invents shots, directions, fielders, pitch, weather, speeds, crowd reactions, or milestones.
-- Never credits the bowler with a run-out wicket.
-- Never credits wide runs to the batter.
-- Uses deterministic selection based on `(seq, total_runs)` for reproducible natural variety.
+Design properties:
+- Every line derives exclusively from authoritative delivery fields (`build_commentary_input`).
+- Never invents shot directions, field placements, speeds, pitch/weather details, crowd
+  reactions, emotions, tactical intent, records, or streaks.
+- Never credits the bowler on run-outs or the batter on wides/byes/leg-byes.
+- Uses `hashlib.blake2b` full-period permutations keyed on `(match_id, cycle, innings, category)`
+  for cross-process determinism and zero consecutive repeats — without Python's randomized
+  `hash()`, unbounded memory, or extra database queries.
 """
 
+import hashlib
+import math
 from typing import Any
 
+from krikbuzz.domain.commentary.templates import TEMPLATE_CATEGORIES
 
-def is_priority_delivery(payload: dict[str, Any]) -> bool:
-    """True for high-impact events that merit an LLM commentary request in `priority` mode."""
+
+def _batter_milestone_crossed(payload: dict[str, Any]) -> str | None:
+    """Return 'milestone_50' / 'milestone_100' when authoritative bat runs cross 50 or 100."""
+    runs_bat = payload.get("runsOffBat")
+    if not isinstance(runs_bat, int) or runs_bat <= 0:
+        return None
+    crease = payload.get("crease")
+    batter = payload.get("batter")
+    if not isinstance(crease, dict) or not isinstance(batter, dict):
+        return None
+    striker = crease.get("striker")
+    if not isinstance(striker, dict) or striker.get("name") != batter.get("name"):
+        return None
+    after = striker.get("runs")
+    if not isinstance(after, int):
+        return None
+    before = after - runs_bat
+    if before < 100 <= after:
+        return "milestone_100"
+    if before < 50 <= after:
+        return "milestone_50"
+    return None
+
+
+def priority_reasons(payload: dict[str, Any]) -> tuple[str, ...]:
+    """Authoritative priority tags justifying a live LLM commentary request in `priority` mode.
+
+    Note: hat-tricks and partnership milestones require cross-ball history not present in a
+    single delivery JSON payload. Every wicket already qualifies as a priority event.
+    End-of-over covers maiden overs automatically.
+    """
+    reasons: list[str] = []
     if payload.get("wicket") is not None:
-        return True
-    if payload.get("boundary") in (4, 6):
-        return True
-    if payload.get("inningsEnd") is not None or payload.get("result") is not None:
-        return True
+        reasons.append("wicket")
+    boundary = payload.get("boundary")
+    if boundary == 4:
+        reasons.append("four")
+    elif boundary == 6:
+        reasons.append("six")
+    milestone = _batter_milestone_crossed(payload)
+    if milestone is not None:
+        reasons.append(milestone)
+    if payload.get("inningsEnd") is not None:
+        reasons.append("innings_end")
+    if payload.get("result") is not None:
+        reasons.append("match_result")
     is_legal = bool(payload.get("isLegal", True))
-    legal_in_over = payload.get("legalBallsInOver")
-    if is_legal and legal_in_over == 6:
-        return True
+    if is_legal and payload.get("legalBallsInOver") == 6:
+        reasons.append("end_of_over")
     target = payload.get("target")
     score = payload.get("scoreAfter")
     if isinstance(target, int) and isinstance(score, dict):
@@ -31,9 +73,15 @@ def is_priority_delivery(payload: dict[str, Any]) -> bool:
         if isinstance(runs, int) and isinstance(legal_balls, int):
             need = target - runs
             rem = 120 - legal_balls
-            if need <= 18 or rem <= 12:
-                return True
-    return False
+            # Focus closing AI spend on live, competitive chases (skip dead rubbers).
+            if need <= 6 or (need <= 18 and rem <= 30) or (rem <= 6 and need <= 18):
+                reasons.append("close_chase")
+    return tuple(reasons)
+
+
+def is_priority_delivery(payload: dict[str, Any]) -> bool:
+    """True if this delivery qualifies for live LLM commentary in `priority` mode."""
+    return bool(priority_reasons(payload))
 
 
 def _short_name(full: str) -> str:
@@ -41,101 +89,152 @@ def _short_name(full: str) -> str:
     return parts[-1] if parts else full
 
 
+def _stable_uint(seed_text: str) -> int:
+    digest = hashlib.blake2b(seed_text.encode("utf-8"), digest_size=8).digest()
+    return int.from_bytes(digest, "big")
+
+
+def select_template_index(
+    *,
+    category: str,
+    count: int,
+    seq: int,
+    match_id: str = "demo",
+    cycle: int = 1,
+    innings: int = 1,
+) -> int:
+    """Deterministically permute `0..count-1` with zero repeats across any `count` deliveries."""
+    if count <= 1:
+        return 0
+    base = _stable_uint(f"{match_id}|{cycle}|{innings}|{category}")
+    offset = base % count
+    # Pick a coprime stride so (offset + k * step) % count visits every slot before repeating.
+    step = (base // count) % (count - 1) + 1
+    while math.gcd(step, count) != 1:
+        step = (step % (count - 1)) + 1
+    cycle_block = max(0, seq) // count
+    pos = max(0, seq) % count
+    idx = (offset + cycle_block * 7 + pos * step) % count
+    # Avoid an accidental wrap-around match when crossing from cycle_block-1 to cycle_block.
+    if cycle_block > 0 and pos == 0:
+        prev_idx = (offset + (cycle_block - 1) * 7 + (count - 1) * step) % count
+        if idx == prev_idx:
+            idx = (idx + 1) % count
+    return idx
+
+
+def _select_category(facts: dict[str, Any]) -> str:
+    if facts.get("result"):
+        return "match_end"
+    if facts.get("inningsEnd"):
+        return "innings_end"
+    wicket = facts.get("wicket")
+    if isinstance(wicket, dict):
+        return "wicket_run_out" if str(wicket.get("kind") or "") == "run_out" else "wicket_credited"
+    extra_type = str(facts.get("extraType") or "none")
+    runs_bat = int(facts.get("runsOffBat") or 0)
+    # Check extras before boundary so wide/bye/leg-bye 4s never credit the batter
+    # and no-ball hits always report the no-ball.
+    if extra_type == "wide":
+        return "wide"
+    if extra_type == "no_ball":
+        return "no_ball_bat" if runs_bat > 0 else "no_ball_pure"
+    if extra_type == "leg_bye":
+        return "leg_bye"
+    if extra_type == "bye":
+        return "bye"
+    boundary = facts.get("boundary")
+    if boundary == 6:
+        return "six"
+    if boundary == 4:
+        return "four"
+    batter_after = facts.get("batterRunsAfter")
+    if isinstance(batter_after, int) and runs_bat > 0:
+        before = batter_after - runs_bat
+        if before < 100 <= batter_after or before < 50 <= batter_after:
+            return "milestone"
+    total_runs = int(facts.get("totalRuns") or 0)
+    if total_runs == 0:
+        return "dot"
+    if total_runs == 1:
+        return "single"
+    if total_runs == 2:
+        return "double"
+    if total_runs == 3:
+        return "triple"
+    return "other"
+
+
 def build_deterministic_commentary(facts: dict[str, Any]) -> str:
     """Produce one concise, natural, strictly factual line from validated delivery facts."""
     seq = int(facts.get("seq") or 0)
-    batter = str(facts.get("batter") or "The batter")
-    bowler = str(facts.get("bowler") or "The bowler")
-    b_short = _short_name(batter)
-    bw_short = _short_name(bowler)
+    match_id = str(facts.get("matchId") or "demo")
+    cycle = int(facts.get("cycle") or 1)
+    innings = int(facts.get("innings") or 1)
+    batter_full = str(facts.get("batter") or "The batter")
+    bowler_full = str(facts.get("bowler") or "The bowler")
+    b_short = _short_name(batter_full)
+    bw_short = _short_name(bowler_full)
+    team = str(facts.get("battingTeam") or "The batting side")
     runs_bat = int(facts.get("runsOffBat") or 0)
+    extra_runs = int(facts.get("extraRuns") or 0)
     total_runs = int(facts.get("totalRuns") or 0)
-    extra_type = str(facts.get("extraType") or "none")
-    boundary = facts.get("boundary")
-    wicket = facts.get("wicket")
+    over_no = int(facts.get("over") or 1)
+    label = str(facts.get("label") or f"{over_no}.1")
     score = facts.get("scoreAfter") or {}
     s_runs = score.get("runs")
     s_wkts = score.get("wickets")
-    s_overs = score.get("overs")
-    score_tail = (
-        f" Score moves to {s_runs}/{s_wkts}."
-        if isinstance(s_runs, int) and isinstance(s_wkts, int)
-        else ""
+    score_str = (
+        f"{s_runs}/{s_wkts}" if isinstance(s_runs, int) and isinstance(s_wkts, int) else "0/0"
     )
+    wickets_str = str(s_wkts) if isinstance(s_wkts, int) else "0"
+    batter_runs = facts.get("batterRunsAfter")
+    batter_runs_str = str(batter_runs) if isinstance(batter_runs, int) else "0"
 
-    pick = seq % 3
+    category = _select_category(facts)
+    if category == "other":
+        # Non-boundary 4+ runs (e.g., all-run four / overthrow) — never call it a "four"/boundary.
+        return f"{b_short} scores {total_runs} runs off {bw_short}. Score moves to {score_str}."
 
-    # Wickets take highest priority; never credit bowler on a run-out.
-    if isinstance(wicket, dict):
-        kind = str(wicket.get("kind") or "out").replace("_", " ")
-        player_out = str(wicket.get("playerOut") or batter)
-        if kind == "run out":
-            return f"Wicket! {player_out} is run out.{score_tail}"
-        if pick == 0:
-            return f"Wicket! {bw_short} removes {player_out} ({kind}).{score_tail}"
-        if pick == 1:
-            return f"{player_out} departs {kind} off {bw_short}.{score_tail}"
-        return f"Breakthrough for {bw_short}, {player_out} is out {kind}.{score_tail}"
+    wicket = facts.get("wicket")
+    kind = str(wicket.get("kind") or "out").replace("_", " ") if isinstance(wicket, dict) else ""
+    player_out = (
+        str(wicket.get("playerOut") or batter_full) if isinstance(wicket, dict) else batter_full
+    )
+    result_text = str(facts.get("result") or "")
 
-    if boundary == 6:
-        if pick == 0:
-            return f"Six! {b_short} clears the rope off {bw_short}.{score_tail}"
-        if pick == 1:
-            return f"Maximum! {runs_bat} runs for {batter} against {bowler}.{score_tail}"
-        return f"{b_short} strikes a six off {bw_short}.{score_tail}"
+    # Templates referencing {batter_runs} require an authoritative batterRunsAfter value.
+    pool = TEMPLATE_CATEGORIES[category]
+    if batter_runs is None:
+        filtered = tuple(t for t in pool if "{batter_runs}" not in t)
+        if filtered:
+            pool = filtered
 
-    if boundary == 4:
-        if pick == 0:
-            return f"Four! {b_short} adds a boundary off {bw_short}.{score_tail}"
-        if pick == 1:
-            return f"Boundary to {batter}, 4 runs off {bowler}.{score_tail}"
-        return f"{b_short} collects four runs against {bw_short}.{score_tail}"
-
-    if extra_type == "wide":
-        if total_runs == 1:
-            return f"Wide called against {bw_short}, 1 extra run added.{score_tail}"
-        return f"Wide bowled by {bw_short}, {total_runs} extra runs conceded.{score_tail}"
-
-    if extra_type == "no_ball":
-        if runs_bat > 0:
-            return (
-                f"No-ball from {bw_short}; {b_short} scores {runs_bat}, "
-                f"{total_runs} total.{score_tail}"
-            )
-        return f"No-ball called against {bw_short}, {total_runs} extra run added.{score_tail}"
-
-    if extra_type == "leg_bye":
-        return (
-            f"{total_runs} leg-bye run{'s' if total_runs != 1 else ''} off {bw_short}.{score_tail}"
-        )
-
-    if extra_type == "bye":
-        unit = "run" if total_runs == 1 else "runs"
-        return f"{total_runs} bye {unit} taken off {bw_short}.{score_tail}"
-
-    if total_runs == 0:
-        if pick == 0:
-            return f"Dot ball from {bw_short} to {b_short}."
-        if pick == 1:
-            return f"No run taken as {b_short} faces {bw_short}."
-        return (
-            f"{bw_short} concedes no run on this delivery ({s_overs})."
-            if s_overs
-            else f"{bw_short} keeps {b_short} to a dot ball."
-        )
-
-    if total_runs == 1:
-        if pick == 0:
-            return f"{b_short} takes 1 run off {bw_short}.{score_tail}"
-        if pick == 1:
-            return f"Single to {b_short} against {bw_short}.{score_tail}"
-        return f"One run added by {b_short} off {bw_short}.{score_tail}"
-
-    if total_runs == 2:
-        if pick == 0:
-            return f"{b_short} picks up 2 runs off {bw_short}.{score_tail}"
-        if pick == 1:
-            return f"Two runs scored by {b_short} against {bw_short}.{score_tail}"
-        return f"Pair of runs for {b_short} off {bw_short}.{score_tail}"
-
-    return f"{b_short} scores {total_runs} runs off {bw_short}.{score_tail}"
+    idx = select_template_index(
+        category=category,
+        count=len(pool),
+        seq=seq,
+        match_id=match_id,
+        cycle=cycle,
+        innings=innings,
+    )
+    rendered = pool[idx].format(
+        batter=b_short,
+        bowler=bw_short,
+        team=team,
+        score=score_str,
+        wickets=wickets_str,
+        over=over_no,
+        label=label,
+        runs=total_runs,
+        runs_bat=runs_bat,
+        extra_runs=extra_runs,
+        run_word="run" if total_runs == 1 else "runs",
+        extra_word="run" if extra_runs == 1 else "runs",
+        batter_runs=batter_runs_str,
+        player_out=player_out,
+        kind=kind,
+        result=result_text,
+        innings=innings,
+    )
+    return rendered[:160].rstrip() if len(rendered) > 160 else rendered

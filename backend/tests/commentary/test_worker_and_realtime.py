@@ -69,24 +69,30 @@ def _router(llm: Any) -> LLMRouter:
 def _valid_batch(batch: list[dict[str, Any]]) -> dict[str, Any]:
     items = []
     for fact in batch:
-        bowler_last = str(fact["bowler"]).split()[-1]
-        batter_last = str(fact["batter"]).split()[-1]
-        if fact["wicket"] is not None:
-            kind = fact["wicket"]["kind"]
+        bowler_last = str(fact.get("bw", fact.get("bowler", ""))).split()[-1]
+        batter_last = str(fact.get("b", fact.get("batter", ""))).split()[-1]
+        seq = fact.get("s", fact.get("seq"))
+        wicket = fact.get("w", fact.get("wicket"))
+        ex_raw = fact.get("ex")
+        extra_type = ex_raw.split(":")[0] if isinstance(ex_raw, str) else fact.get("extraType")
+        boundary = fact.get("bd", fact.get("boundary"))
+        total_runs = fact.get("t", fact.get("totalRuns", 0))
+        if wicket is not None:
+            kind = wicket["kind"] if isinstance(wicket, dict) else wicket
             line = f"Wicket ({kind})! {batter_last} is dismissed."
-        elif fact["extraType"] == "wide":
+        elif extra_type == "wide":
             line = f"A wide from {bowler_last} adds an extra run."
-        elif fact["extraType"] == "no_ball":
+        elif extra_type == "no_ball":
             line = f"No-ball from {bowler_last}, free hit coming up."
-        elif fact["boundary"] == 6:
+        elif boundary == 6:
             line = f"Six for {batter_last} off {bowler_last}!"
-        elif fact["boundary"] == 4:
+        elif boundary == 4:
             line = f"Four for {batter_last} off {bowler_last}!"
-        elif fact["totalRuns"] == 0:
+        elif total_runs == 0:
             line = f"{bowler_last} keeps {batter_last} scoreless."
         else:
-            line = f"{batter_last} adds {fact['totalRuns']} to the total."
-        items.append({"seq": fact["seq"], "commentary": line})
+            line = f"{batter_last} adds {total_runs} to the total."
+        items.append({"s": seq, "c": line})
     return {"items": items}
 
 
@@ -182,7 +188,7 @@ async def test_micro_batching_partial_recovery_failures_and_admin_requeue(
         await asyncio.sleep(0.4)
         assert await worker.step_once() == 3
         assert len(llm.calls) == 1
-        assert {int(x["seq"]) for x in llm.calls[0]} == set(seqs)
+        assert {int(x["s"]) for x in llm.calls[0]} == set(seqs)
 
         # Verify /balls hydration overlays completed commentary without mutating cricket facts.
         balls_resp = await server.http.get(f"/api/matches/demo/balls?since={seqs[0] - 1}")
@@ -232,7 +238,7 @@ async def test_micro_batching_partial_recovery_failures_and_admin_requeue(
 
         # Invalid output at max_permanent_failures=1 falls back to grounded deterministic text.
         bad_llm = _ScriptedLLM(
-            lambda b: {"items": [{"seq": b[0]["seq"], "commentary": "Cover drive at Wankhede!"}]}
+            lambda b: {"items": [{"s": b[0]["s"], "c": "Cover drive at Wankhede!"}]}
         )
         w_bad = CommentaryWorker(
             factory,
@@ -385,11 +391,7 @@ async def test_validation_failure_retries_once_then_falls_back_with_accounting(
             await collect(ws, "ball")
 
             bad_llm = _ScriptedLLM(
-                lambda b: {
-                    "items": [
-                        {"seq": b[0]["seq"], "commentary": "Cracking cover drive at Wankhede!"}
-                    ]
-                }
+                lambda b: {"items": [{"s": b[0]["s"], "c": "Cracking cover drive at Wankhede!"}]}
             )
             worker = CommentaryWorker(
                 factory,
@@ -617,7 +619,7 @@ async def test_priority_mode_publishes_routine_immediately_and_batches_ai(
         # Flushing sends ONLY the high-impact live AI delivery (not historical recovery).
         assert await worker.step_once(force_flush=True) == 1
         assert len(llm.calls) == 1
-        assert [int(x["seq"]) for x in llm.calls[0]] == [s_ai]
+        assert [int(x["s"]) for x in llm.calls[0]] == [s_ai]
 
 
 async def test_cli_repair_commentary_dry_run_apply_and_idempotent(

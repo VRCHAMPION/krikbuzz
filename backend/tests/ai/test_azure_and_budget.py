@@ -858,8 +858,8 @@ async def test_cli_ai_smoke_test_includes_over_and_passes_validation(
                 data={
                     "items": [
                         {
-                            "seq": batch[0]["seq"],
-                            "commentary": "Four for Iyengar off Wetherby!",
+                            "s": batch[0]["s"],
+                            "c": "Four for Iyengar off Wetherby!",
                         }
                     ]
                 },
@@ -887,7 +887,8 @@ async def test_cli_ai_smoke_test_includes_over_and_passes_validation(
     rc = await ai_smoke_test(s_live, confirm_live=True)
     out = json.loads(capsys.readouterr().out)
     assert rc == 0
-    assert seen_facts and seen_facts[0]["over"] == 1
+    assert seen_facts and seen_facts[0]["s"] == 1 and seen_facts[0]["ov"] == "0.1"
+    assert seen_facts[0]["bd"] == 4
     assert out["results"]["moderation"]["ok"] is True
     assert out["results"]["commentary"]["ok"] is True
     assert out["results"]["commentary"]["invalidReason"] is None
