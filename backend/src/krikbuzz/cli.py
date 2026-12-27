@@ -4,6 +4,7 @@
     python -m krikbuzz.cli generate-secret
     python -m krikbuzz.cli ai-preflight
     python -m krikbuzz.cli ai-smoke-test --confirm-live
+    python -m krikbuzz.cli repair-commentary --dry-run
 
 The administrator password is read from an interactive prompt (typed twice, not echoed) or
 from standard input with --password-stdin. It is never accepted as a command-line argument,
@@ -199,6 +200,7 @@ async def ai_smoke_test(settings: Settings, *, confirm_live: bool) -> int:
             facts = {
                 "seq": 1,
                 "innings": 1,
+                "over": 1,
                 "label": "0.1",
                 "batter": "Dev Iyengar",
                 "bowler": "Sam Wetherby",
@@ -241,6 +243,66 @@ async def ai_smoke_test(settings: Settings, *, confirm_live: bool) -> int:
         await engine.dispose()
 
 
+async def repair_commentary(settings: Settings, *, dry_run: bool = False, limit: int = 500) -> int:
+    """Repair validation-unavailable commentary rows deterministically with zero AI calls."""
+    from krikbuzz.app.commentary.worker import commentary_frame
+    from krikbuzz.domain.commentary import (
+        build_commentary_input,
+        build_deterministic_commentary,
+    )
+    from krikbuzz.infra.db import commentary as commentary_db
+
+    engine = create_engine(settings)
+    factory = create_session_factory(engine)
+    items: list[dict[str, object]] = []
+    repaired = 0
+    try:
+        async with session_scope(factory) as session:
+            candidates = await commentary_db.list_validation_unavailable(session, limit=limit)
+            for seq, cycle_no, last_error, payload in candidates:
+                facts = build_commentary_input(payload)
+                line = build_deterministic_commentary(facts)
+                item: dict[str, object] = {
+                    "seq": seq,
+                    "cycle": cycle_no,
+                    "lastError": last_error,
+                    "commentary": line,
+                }
+                if not dry_run:
+                    frame = commentary_frame(
+                        cycle_no=cycle_no,
+                        ball_seq=seq,
+                        status="ready",
+                        commentary=line,
+                    )
+                    oid = await commentary_db.repair_validation_unavailable_row(
+                        session,
+                        seq=seq,
+                        commentary_text=line,
+                        outbox_frame=frame,
+                    )
+                    if oid is not None:
+                        repaired += 1
+                        item["repaired"] = True
+                    else:
+                        item["repaired"] = False
+                items.append(item)
+        print(
+            json.dumps(
+                {
+                    "dryRun": dry_run,
+                    "matched": len(candidates),
+                    "repaired": repaired,
+                    "items": items,
+                },
+                indent=2,
+            )
+        )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="krikbuzz.cli", description=(__doc__ or "").split("\n")[0]
@@ -267,6 +329,21 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="explicitly authorize billable synthetic calls against the configured AI provider",
     )
+    repair = commands.add_parser(
+        "repair-commentary",
+        help="idempotently repair unavailable validation-failed commentary without AI calls",
+    )
+    repair.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="preview candidate rows without modifying the database or outbox",
+    )
+    repair.add_argument(
+        "--limit",
+        type=int,
+        default=500,
+        help="maximum number of unavailable validation rows to inspect (default: 500)",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "generate-secret":
@@ -276,6 +353,12 @@ def main(argv: list[str] | None = None) -> int:
         return ai_preflight(get_settings())
     if args.command == "ai-smoke-test":
         return asyncio.run(ai_smoke_test(get_settings(), confirm_live=args.confirm_live))
+    if args.command == "repair-commentary":
+        if args.limit < 1 or args.limit > 10000:
+            raise SystemExit("Invalid input: --limit must be between 1 and 10000")
+        return asyncio.run(
+            repair_commentary(get_settings(), dry_run=args.dry_run, limit=args.limit)
+        )
 
     try:
         email = validation.normalize_email(args.email)

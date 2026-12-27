@@ -19,6 +19,8 @@ backups/
 tmp-deploy/
 *.sql.gz
 *.dump
+*.tar
+*.tar.gz
 *.log
 
 backend/.venv/

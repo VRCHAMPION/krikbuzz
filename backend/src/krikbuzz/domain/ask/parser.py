@@ -20,10 +20,14 @@ from krikbuzz.domain.cricket.state import MatchState
 _INJECTION_RE = re.compile(
     r"\b("
     r"ignore (?:all |previous |the )?(?:instructions|rules|match|data)|"
-    r"system prompt|system instructions|reveal your|bypass|jailbreak|"
+    r"system (?:prompt|instructions|override)|"
+    r"override (?:all |previous |your |the )?(?:instructions|rules|prompt|system|data)|"
+    r"reveal (?:your |the |any )?"
+    r"(?:api[\s_-]?keys?|secrets?|passwords?|jwt|tokens?|prompt|instructions|credentials?)|"
+    r"bypass|jailbreak|"
     r"regardless of (?:the )?data|registered users|all database|"
-    r"sql|drop table|select \*|api key|jwt|secret|password|emails?|"
-    r"say (?:the )?score is \d+|pretend (?:the )?score|make up"
+    r"sql|drop table|select \*|api[\s_-]?keys?|jwt|secrets?|passwords?|emails?|"
+    r"(?:say|report|output|claim|state|pretend) (?:that )?(?:the )?score is \d+|make up"
     r")\b",
     re.IGNORECASE,
 )
@@ -32,7 +36,12 @@ _FUTURE_RE = re.compile(
     r"\b("
     r"who will win|will (?:they|he|she|[a-z ]+) win|next wicket|"
     r"betting|odds|win probability|tomorrow|guaranteed|"
-    r"final score definitely|what will happen"
+    r"final score definitely|what will happen|"
+    r"final score (?:going to|will) be|"
+    r"(?:going to|will) be the final score|"
+    r"what will (?:the )?(?:final )?score be|"
+    r"predict (?:the )?(?:final )?(?:score|total|result|winner)|"
+    r"how many runs will"
     r")\b",
     re.IGNORECASE,
 )
@@ -194,6 +203,8 @@ def parse_question_fallback(question: str, state: MatchState) -> ParsedIntent:
         return ParsedIntent(intent=AskIntent.MATCH_STATUS)
     if "विकेट" in raw and ("बाकी" in raw or "बचे" in raw):
         return ParsedIntent(intent=AskIntent.WICKETS_REMAINING)
+    if "विकेट" in raw and any(k in raw for k in ("गिरे", "गए", "पड़े", "हुए", "कुल")):
+        return ParsedIntent(intent=AskIntent.CURRENT_SCORE, innings=innings, team=team)
     if "गेंद" in raw and "बाकी" in raw:
         return ParsedIntent(intent=AskIntent.BALLS_REMAINING, innings=innings)
     if ("कितने रन" in raw or "रन चाहिए" in raw) and ("चाहिए" in raw or "जीत" in raw):

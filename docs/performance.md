@@ -29,7 +29,7 @@ These are **planning estimates**, clearly separated from measured lab throughput
 - **Deliveries per day:** `86,400 / 2.8 = 30,857` deliveries/day
 - **Deliveries over 36 days (26 Dec 2026 → 31 Jan 2027):** `36 × 30,857 ≈ 1.11 million` rows
 - **Raw `balls` row payload estimate:** `~1.0–1.5 KB/row` (JSONB payload + columns + B-tree indexes) → `~31–46 MB/day`, **`~1.1–1.7 GB`** over 36 days (well under a 32 GiB PostgreSQL volume before factoring commentary/chat/logs/WAL).
-- **Important operational caveat:** `GET /api/matches/demo/balls?since=0` streams all rows in chunks without a default hard cap to stay faithful to the contract. Once history exceeds hundreds of thousands of rows, clients should always start from `GET /api/matches/demo` (`latestSeq`) and subscribe to `/ws?since=latestSeq`.
+- **Important operational caveat (`ISS-013`, deferred by contract):** `GET /api/matches/demo/balls` already supports opt-in `?limit=1..100000` pagination (streaming in `replay_chunk` slices under `history_slots`, returning `hasMore: true` when more rows remain). However, when `limit` is omitted, it streams all rows with `seq > since` without a default hard cap to preserve existing organizer contract compatibility (`tests/live/test_api.py`). Once history reaches ~1.1M rows (~1.1–1.7 GB), clients should always initialize from `GET /api/matches/demo` (`latestSeq`) and subscribe to `/ws?since=latestSeq`. Adding a default hard cap requires an explicit contract-version decision (deferred rather than risking breaking live/replay consumers); edge rate-limiting on `since=0` without `limit` is recommended for high public traffic.
 
 ### Broadcast fan-out bandwidth (ball events only, before TLS/TCP overhead)
 
@@ -49,7 +49,7 @@ Assume `~0.75 KB` JSON `ball` frame every `2.8 s` plus `~70 B` heartbeat every `
 | **Fan-out bus** | `LocalBus` (Mode B) / single Redis Pub/Sub (Mode C) | `LocalBus` (no Redis needed) | Clustered/sharded Redis Pub/Sub or Kafka/NATS hierarchical fan-out tree |
 | **DB reads** | Direct PG (`4–10` conns) | Direct PG (`DB_POOL_SIZE=3`, `MAX_OVERFLOW=5`) | CDN-cached snapshots (`1s` micro-cache), read replicas, PgBouncer transaction pooling |
 | **Reconnection storms** | In-process replay + DB stream | Small concurrency semaphore (`REPLAY_CONCURRENCY=4`) | Jittered client backoff, edge ring-buffer caches, dedicated replay tier separated from live ticks |
-| **Bandwidth / egress** | Loopback | Azure student data-transfer caps apply (~15 GB allowance observed; monitor tightly) | Dedicated egress budget / CDN + binary/compressed delta broadcast |
+| **Bandwidth / egress** | Loopback | Azure Korea Central Retail API includes `100 GB/mo` free egress (verify portal metering; sustained 50+ 24×7 clients approach `36–44 GB/mo` uncompressed) | Dedicated egress budget / CDN + binary/compressed delta broadcast |
 
 > **Honest conclusion:** The single 1 GiB VM (`Mode B`) is **not** designed for 100,000 concurrent fans and has not been tested on Azure hardware. It is sized specifically for reliable, low-cost continuous competition demonstration traffic with external PostgreSQL.
 
@@ -57,6 +57,6 @@ Assume `~0.75 KB` JSON `ball` frame every `2.8 s` plus `~70 B` heartbeat every `
 
 ## 4. What Still Needs Cloud Measurement
 
-- Real Azure `Standard_B2ats_v2` → PostgreSQL Flexible Server `B1ms` TLS RTT and commit latency.
+- Real Azure `Standard_B2ats_v2` → PostgreSQL Flexible Server (`Standard_B2ats_v2`, 2 vCores, 32 GiB, PG 18, Korea Central) TLS RTT and commit latency.
 - Steady-state memory growth over 24–72 hours under real external traffic (including OS + Docker + Caddy + backend).
 - Actual public HTTPS TTFB and Lighthouse scores against `https://krikbuzz.krrishbhanushali.tech`.

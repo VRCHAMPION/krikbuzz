@@ -21,6 +21,8 @@ tmp-deploy/
 *.sql.gz
 *.sql.gz.sha256
 *.dump
+*.tar
+*.tar.gz
 deploy/.current_tag
 deploy/.prev_tag
 deploy/.last_good_tag

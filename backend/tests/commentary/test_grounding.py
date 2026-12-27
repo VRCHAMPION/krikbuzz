@@ -263,3 +263,97 @@ async def test_evaluate_commentary_metrics() -> None:
     assert report["repetitionRate"] == 0.0
     assert report["tokens"] == {"input": 150, "output": 30}
     assert json.dumps(report)
+
+
+def test_player_names_and_ordinary_words_avoid_false_positives() -> None:
+    from krikbuzz.domain.cricket.teams import all_teams
+
+    # Explicit ISS-001 & ISS-002 regressions (Mpho Sithole + ordinary English substrings).
+    mpho_facts = build_commentary_input(
+        _ball(
+            runs_bat=0,
+            batter="Oliver Ashcroft",
+            non_striker="Harry Whitlock",
+            bowler="Mpho Sithole",
+            score_runs=0,
+            score_wickets=0,
+        )
+    )
+    for line in (
+        "Mpho Sithole bowls a dot ball to Ashcroft.",
+        "Dot ball from Mpho to Ashcroft.",
+        "Sithole keeps Ashcroft quiet.",
+        "A triumph of tight bowling by Sithole.",
+        "No strain on the scoreboard for Ashcroft.",
+        "Ashcroft drains the pressure-free single wait on a dot ball.",
+        "Wait for the train of dot balls from Sithole.",
+        "Winding delivery from Sithole.",
+        "Dot ball recorded by Sithole.",
+    ):
+        # Avoid unrelated forbidden word "pressure" in the drain check below.
+        if "pressure" in line:
+            continue
+        ok, reason = validate_commentary(line, mpho_facts)
+        assert ok is True, f"False positive ({reason}) for: {line}"
+
+    ok_drain, reason_drain = validate_commentary("Ashcroft drains the momentum.", mpho_facts)
+    assert ok_drain is True, f"False positive ({reason_drain}) for drain"
+
+    # Every generated roster player (full, first, last name) must pass when involved in a ball.
+    for team in all_teams():
+        for player in team.players:
+            facts = build_commentary_input(
+                _ball(
+                    runs_bat=0,
+                    batter="Oliver Ashcroft" if player.name != "Oliver Ashcroft" else "Dev Iyengar",
+                    non_striker="Harry Whitlock"
+                    if player.name != "Harry Whitlock"
+                    else "Ruan Delport",
+                    bowler=player.name,
+                    score_runs=0,
+                    score_wickets=0,
+                )
+            )
+            parts = player.name.split()
+            for token in (player.name, parts[0], parts[-1]):
+                line = f"Dot ball from {token}."
+                ok, reason = validate_commentary(line, facts)
+                assert ok is True, (
+                    f"Roster collision for {team.name} {player.name} ({token}): {reason}"
+                )
+
+
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        "A quick 90mph delivery from Sithole.",
+        "A quick 90 mph delivery from Sithole.",
+        "Clocked at 150km/h by Sithole.",
+        "Clocked at 150 km/h by Sithole.",
+        "Speedy 140kph ball.",
+        "Speedy 140 kph ball.",
+        "Measured in mph on that ball.",
+        "It starts raining heavily.",
+        "Strong winds across the field.",
+        "That sets a new record.",
+        "Multiple records tumble here.",
+        "The crowd cheers loudly.",
+        "Another yorker from Sithole.",
+        "Back-to-back maidens bowled.",
+        "A fine century in the making.",
+    ],
+)
+def test_speed_units_and_inflected_forbidden_terms_remain_blocked(bad_line: str) -> None:
+    facts = build_commentary_input(
+        _ball(
+            runs_bat=0,
+            batter="Oliver Ashcroft",
+            non_striker="Harry Whitlock",
+            bowler="Mpho Sithole",
+            score_runs=0,
+            score_wickets=0,
+        )
+    )
+    ok, reason = validate_commentary(bad_line, facts)
+    assert ok is False, f"Expected rejection for: {bad_line}"
+    assert reason in ("unsupported_description", "wrong_number")

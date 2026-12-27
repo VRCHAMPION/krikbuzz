@@ -424,7 +424,9 @@ def test_circuit_breaker_transitions_and_single_probe() -> None:
 
 
 def test_compute_cost_usd_exact_decimal() -> None:
-    cost = ai_usage.compute_cost_usd(
+    # Default (OpenAI/Azure v1 inclusive): prompt_tokens includes cached_tokens AND
+    # completion_tokens includes reasoning_tokens — neither may be double-billed.
+    cost_inclusive = ai_usage.compute_cost_usd(
         input_tokens=1_000_000,
         cached_tokens=400_000,
         output_tokens=500_000,
@@ -434,8 +436,102 @@ def test_compute_cost_usd_exact_decimal() -> None:
         price_output_per_mtok=Decimal("0.40"),
         price_reasoning_per_mtok=Decimal("0.40"),
     )
-    # 0.6M*0.10 + 0.4M*0.025 + 0.5M*0.40 + 0.1M*0.40 = 0.06 + 0.01 + 0.20 + 0.04 = 0.310000
-    assert cost == Decimal("0.310000")
+    # 0.6M*0.10 + 0.4M*0.025 + 0.4M*0.40 + 0.1M*0.40 = 0.06 + 0.01 + 0.16 + 0.04 = 0.270000
+    assert cost_inclusive == Decimal("0.270000")
+
+    # Separate reasoning rate (inclusive split): 0.4M*0.40 + 0.1M*0.80 = 0.24 (+0.07 input = 0.31)
+    cost_split_rate = ai_usage.compute_cost_usd(
+        input_tokens=1_000_000,
+        cached_tokens=400_000,
+        output_tokens=500_000,
+        reasoning_tokens=100_000,
+        price_input_per_mtok=Decimal("0.10"),
+        price_cached_per_mtok=Decimal("0.025"),
+        price_output_per_mtok=Decimal("0.40"),
+        price_reasoning_per_mtok=Decimal("0.80"),
+    )
+    assert cost_split_rate == Decimal("0.310000")
+
+    # Exclusive provider mode: reasoning_tokens reported separately from output_tokens.
+    cost_exclusive = ai_usage.compute_cost_usd(
+        input_tokens=1_000_000,
+        cached_tokens=400_000,
+        output_tokens=500_000,
+        reasoning_tokens=100_000,
+        price_input_per_mtok=Decimal("0.10"),
+        price_cached_per_mtok=Decimal("0.025"),
+        price_output_per_mtok=Decimal("0.40"),
+        price_reasoning_per_mtok=Decimal("0.40"),
+        reasoning_included_in_output=False,
+    )
+    assert cost_exclusive == Decimal("0.310000")
+
+    # Zero reasoning, reasoning > output clamp, negative/cached-over-input clamps, gpt-oss-120b.
+    assert ai_usage.compute_cost_usd(
+        input_tokens=580,
+        cached_tokens=0,
+        output_tokens=200,
+        reasoning_tokens=0,
+        price_input_per_mtok=Decimal("0.15"),
+        price_cached_per_mtok=Decimal("0"),
+        price_output_per_mtok=Decimal("0.60"),
+        price_reasoning_per_mtok=Decimal("0"),
+    ) == Decimal("0.000207")
+    assert ai_usage.compute_cost_usd(
+        input_tokens=580,
+        cached_tokens=0,
+        output_tokens=200,
+        reasoning_tokens=120,
+        price_input_per_mtok=Decimal("0.15"),
+        price_cached_per_mtok=Decimal("0"),
+        price_output_per_mtok=Decimal("0.60"),
+        price_reasoning_per_mtok=Decimal("0.60"),
+    ) == Decimal("0.000207")
+    assert ai_usage.compute_cost_usd(
+        input_tokens=100,
+        cached_tokens=250,
+        output_tokens=50,
+        reasoning_tokens=120,
+        price_input_per_mtok=Decimal("1.00"),
+        price_cached_per_mtok=Decimal("0.50"),
+        price_output_per_mtok=Decimal("2.00"),
+        price_reasoning_per_mtok=Decimal("2.00"),
+    ) == Decimal("0.000150")
+    assert ai_usage.compute_cost_usd(
+        input_tokens=-10,
+        cached_tokens=-5,
+        output_tokens=-2,
+        reasoning_tokens=-1,
+        price_input_per_mtok=Decimal("1.00"),
+        price_cached_per_mtok=Decimal("0.50"),
+        price_output_per_mtok=Decimal("2.00"),
+        price_reasoning_per_mtok=Decimal("2.00"),
+    ) == Decimal("0.000000")
+
+
+async def test_parse_chat_response_rejects_bool_and_malformed_usage() -> None:
+    from krikbuzz.infra.llm.capabilities import parse_chat_response
+
+    resp = httpx.Response(
+        200,
+        json={
+            "model": "gpt-oss-120b",
+            "choices": [{"finish_reason": "stop", "message": {"content": '{"ok": true}'}}],
+            "usage": {
+                "prompt_tokens": True,
+                "completion_tokens": -5,
+                "prompt_tokens_details": {"cached_tokens": "40"},
+                "completion_tokens_details": {"reasoning_tokens": False},
+            },
+        },
+    )
+    parsed = parse_chat_response(
+        resp, provider_name="azure_openai", fallback_model="gpt-oss-120b", elapsed_ms=12
+    )
+    assert parsed.input_tokens is None
+    assert parsed.output_tokens is None
+    assert parsed.cached_tokens is None
+    assert parsed.reasoning_tokens is None
 
 
 async def _reset_ai_budget(session_factory: async_sessionmaker[Any]) -> None:
@@ -730,3 +826,68 @@ async def test_cli_ai_smoke_test_guards() -> None:
     )
     assert await ai_smoke_test(s_good, confirm_live=False) == 2
     assert await ai_smoke_test(_settings(ai_provider="disabled"), confirm_live=True) == 2
+
+
+async def test_cli_ai_smoke_test_includes_over_and_passes_validation(
+    live_database: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seen_facts: list[dict[str, Any]] = []
+
+    class _SmokeRouter:
+        def set_budget_guard(self, _guard: Any) -> None:
+            return
+
+        def is_configured(self, _feature: str) -> bool:
+            return True
+
+        async def generate_json(self, feature: str, **kwargs: Any) -> LLMResponse:
+            if feature == "moderation":
+                return LLMResponse(
+                    data={"decision": "allow", "category": "none", "confidence": 0.99},
+                    provider="azure_openai",
+                    model="mock-gpt-oss-120b",
+                    latency_ms=10,
+                    input_tokens=20,
+                    output_tokens=10,
+                )
+            batch = json.loads(kwargs["user_payload"])
+            seen_facts.extend(batch)
+            return LLMResponse(
+                data={
+                    "items": [
+                        {
+                            "seq": batch[0]["seq"],
+                            "commentary": "Four for Iyengar off Wetherby!",
+                        }
+                    ]
+                },
+                provider="azure_openai",
+                model="mock-gpt-oss-120b",
+                latency_ms=15,
+                input_tokens=40,
+                output_tokens=15,
+            )
+
+        async def aclose(self) -> None:
+            return
+
+    import krikbuzz.infra.llm as llm_mod
+
+    monkeypatch.setattr(llm_mod, "build_llm_router", lambda _settings: _SmokeRouter())
+    s_live = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        database_url=live_database,
+        ai_provider="azure_openai",
+        azure_openai_endpoint="https://example.openai.azure.com/openai/v1",
+        azure_openai_deployment="gpt-oss-120b",
+        azure_openai_auth_mode="managed_identity",
+    )
+    rc = await ai_smoke_test(s_live, confirm_live=True)
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert seen_facts and seen_facts[0]["over"] == 1
+    assert out["results"]["moderation"]["ok"] is True
+    assert out["results"]["commentary"]["ok"] is True
+    assert out["results"]["commentary"]["invalidReason"] is None

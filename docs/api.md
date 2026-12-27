@@ -33,7 +33,7 @@ Rate limits are PostgreSQL-backed (`rate_counters`): failed logins default to 10
 | --- | --- | --- | --- | --- | --- |
 | `GET` | `/api/matches` | Public | — | Lists available matches (`{"matches": [...]}`) | `200` |
 | `GET` | `/api/matches/{match_id}` | Public | — | Full live snapshot: `cycle`, `latestSeq`, `scoreboard`, `scorecard`, `recent`, `predictionWindow`, `result` | `200`, `404` |
-| `GET` | `/api/matches/{match_id}/balls` | Public | `since` (int ≥ 0), optional `limit` | Streams committed deliveries with `seq > since` in strict ascending order | `200`, `400`, `404` |
+| `GET` | `/api/matches/{match_id}/balls` | Public | `since` (int ≥ 0), optional `limit` (`1..100000`) | Streams committed deliveries with `seq > since` in strict ascending order; sets `hasMore: true` when `limit` truncates. Omitting `limit` keeps unbounded contract compatibility — live clients should use the snapshot `latestSeq` + `/ws?since=latestSeq` | `200`, `400`, `404` |
 | `POST` | `/api/matches/{match_id}/simulate` | **Admin** | `{}` (step), `{"action": "new_match"}`, or `{"action": "set_interval", "intervalMs": 500..2900}` | Manual simulator control under the same stream row lock | `200`, `400`, `401`, `403`, `404` |
 
 ## 4. Commentary

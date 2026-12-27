@@ -168,6 +168,115 @@ async def claim_jobs(
     return jobs
 
 
+async def list_due_live_payloads(
+    session: AsyncSession, *, limit: int = 32
+) -> list[tuple[int, dict[str, Any]]]:
+    """Return due live-lane `(seq, payload)` rows without taking row locks."""
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT bc.seq, b.payload::text
+                FROM ball_commentary bc
+                JOIN balls b ON b.stream_id = bc.stream_id AND b.seq = bc.seq
+                WHERE bc.stream_id = :sid
+                  AND (
+                    (bc.status IN ('pending', 'delayed') AND bc.next_attempt_at
+                     <= clock_timestamp())
+                    OR (bc.status = 'in_progress'
+                        AND bc.claimed_at < clock_timestamp() - make_interval(secs => :expire_s))
+                  )
+                  AND b.created_at >= clock_timestamp() - make_interval(secs => :live_s)
+                ORDER BY bc.seq ASC
+                LIMIT :limit
+                """
+            ),
+            {
+                "sid": live.STREAM_ID,
+                "expire_s": CLAIM_EXPIRE_S,
+                "live_s": LIVE_LANE_WINDOW_S,
+                "limit": max(1, limit),
+            },
+        )
+    ).all()
+    return [(int(r[0]), json.loads(str(r[1]))) for r in rows]
+
+
+async def claim_jobs_by_seqs(
+    session: AsyncSession, *, seqs: list[int], live_lane: bool = True
+) -> list[ClaimedJob]:
+    """Claim specific due commentary jobs using `FOR UPDATE SKIP LOCKED` and a fresh token."""
+    if not seqs:
+        return []
+    claim_token = uuid.uuid4()
+    lane_sql = (
+        "AND b.created_at >= clock_timestamp() - make_interval(secs => :live_s)"
+        if live_lane
+        else "AND b.created_at < clock_timestamp() - make_interval(secs => :live_s)"
+    )
+    rows = (
+        await session.execute(
+            text(
+                f"""
+                WITH picked AS (
+                  SELECT bc.stream_id, bc.seq, bc.status AS prev_status
+                  FROM ball_commentary bc
+                  JOIN balls b ON b.stream_id = bc.stream_id AND b.seq = bc.seq
+                  WHERE bc.stream_id = :sid
+                    AND bc.seq = ANY(:seqs)
+                    AND (
+                      (bc.status IN ('pending', 'delayed') AND bc.next_attempt_at
+                       <= clock_timestamp())
+                      OR (bc.status = 'in_progress'
+                          AND bc.claimed_at < clock_timestamp() - make_interval(secs => :expire_s))
+                    )
+                    {lane_sql}
+                  ORDER BY bc.seq ASC
+                  FOR UPDATE OF bc SKIP LOCKED
+                ),
+                upd AS (
+                  UPDATE ball_commentary bc
+                  SET status = 'in_progress',
+                      attempts = bc.attempts + 1,
+                      claim_token = :token,
+                      claimed_at = clock_timestamp()
+                  FROM picked p
+                  WHERE bc.stream_id = p.stream_id AND bc.seq = p.seq
+                  RETURNING bc.seq, bc.cycle_id, bc.attempts, bc.permanent_failures,
+                            p.prev_status, bc.claim_token
+                )
+                SELECT u.seq, u.cycle_id, mc.cycle_no, u.attempts, u.permanent_failures,
+                       u.prev_status, u.claim_token, b.payload::text
+                FROM upd u
+                JOIN balls b ON b.stream_id = :sid AND b.seq = u.seq
+                JOIN match_cycles mc ON mc.id = u.cycle_id
+                ORDER BY u.seq ASC
+                """  # noqa: S608
+            ),
+            {
+                "sid": live.STREAM_ID,
+                "seqs": seqs,
+                "expire_s": CLAIM_EXPIRE_S,
+                "live_s": LIVE_LANE_WINDOW_S,
+                "token": claim_token,
+            },
+        )
+    ).all()
+    return [
+        ClaimedJob(
+            seq=int(r[0]),
+            cycle_id=int(r[1]),
+            cycle_no=int(r[2]),
+            attempts=int(r[3]),
+            permanent_failures=int(r[4]),
+            prev_status=str(r[5]),
+            claim_token=r[6],
+            payload=json.loads(str(r[7])),
+        )
+        for r in rows
+    ]
+
+
 async def mark_ready(
     session: AsyncSession,
     *,
@@ -208,6 +317,121 @@ async def mark_ready(
             "provider": provider,
             "model": model,
             "lat": max(0, latency_ms),
+        },
+    )
+    if updated_seq is None:
+        return None
+    return await live.insert_outbox(session, "commentary", outbox_frame)
+
+
+async def mark_validation_fallback(
+    session: AsyncSession,
+    *,
+    seq: int,
+    claim_token: uuid.UUID,
+    commentary_text: str,
+    latency_ms: int,
+    error_code: str,
+    max_permanent: int = 5,
+    outbox_frame: str,
+) -> int | None:
+    """Persist grounded deterministic fallback after validation failure iff claim token owns row.
+
+    Retains `last_error` and increments `permanent_failures` for observability while ensuring
+    `status = 'ready'`, `provider = 'deterministic'`, and `model = 'validation_fallback'`.
+    """
+    updated_seq = await session.scalar(
+        text(
+            """
+            UPDATE ball_commentary
+            SET status = 'ready',
+                text = :txt,
+                provider = 'deterministic',
+                model = 'validation_fallback',
+                latency_ms = :lat,
+                permanent_failures = LEAST(permanent_failures + 1, :max_p),
+                last_error = :err,
+                claim_token = NULL,
+                claimed_at = NULL,
+                ready_at = clock_timestamp()
+            WHERE stream_id = :sid
+              AND seq = :seq
+              AND status = 'in_progress'
+              AND claim_token = :token
+            RETURNING seq
+            """
+        ),
+        {
+            "sid": live.STREAM_ID,
+            "seq": seq,
+            "token": claim_token,
+            "txt": commentary_text,
+            "lat": max(0, latency_ms),
+            "max_p": max(1, min(max_permanent, 5)),
+            "err": error_code[:80],
+        },
+    )
+    if updated_seq is None:
+        return None
+    return await live.insert_outbox(session, "commentary", outbox_frame)
+
+
+async def list_validation_unavailable(
+    session: AsyncSession, *, limit: int = 500
+) -> list[tuple[int, int, str, dict[str, Any]]]:
+    """Return `(seq, cycle_no, last_error, payload)` rows stuck unavailable on validation errors."""
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT bc.seq, mc.cycle_no, bc.last_error, b.payload::text
+                FROM ball_commentary bc
+                JOIN balls b ON b.stream_id = bc.stream_id AND b.seq = bc.seq
+                JOIN match_cycles mc ON mc.id = bc.cycle_id
+                WHERE bc.stream_id = :sid
+                  AND bc.status = 'unavailable'
+                  AND bc.last_error LIKE 'validation:%'
+                ORDER BY bc.seq ASC
+                LIMIT :limit
+                """
+            ),
+            {"sid": live.STREAM_ID, "limit": max(1, limit)},
+        )
+    ).all()
+    return [(int(r[0]), int(r[1]), str(r[2] or ""), json.loads(str(r[3]))) for r in rows]
+
+
+async def repair_validation_unavailable_row(
+    session: AsyncSession,
+    *,
+    seq: int,
+    commentary_text: str,
+    outbox_frame: str,
+) -> int | None:
+    """Idempotently repair one validation-unavailable row with deterministic commentary."""
+    updated_seq = await session.scalar(
+        text(
+            """
+            UPDATE ball_commentary
+            SET status = 'ready',
+                text = :txt,
+                provider = 'deterministic',
+                model = 'validation_fallback',
+                latency_ms = 0,
+                claim_token = NULL,
+                claimed_at = NULL,
+                ready_at = clock_timestamp()
+            WHERE stream_id = :sid
+              AND seq = :seq
+              AND status = 'unavailable'
+              AND last_error LIKE 'validation:%'
+            RETURNING seq
+            """
+        ),
+        {
+            "sid": live.STREAM_ID,
+            "seq": seq,
+            "txt": commentary_text,
         },
     )
     if updated_seq is None:

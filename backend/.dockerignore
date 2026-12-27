@@ -12,6 +12,8 @@ loadtest/
 .env.*
 certs/*.crt
 backups/
+*.tar
+*.tar.gz
 *.log
 Dockerfile
 Dockerfile.prod

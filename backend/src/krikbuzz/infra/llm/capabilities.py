@@ -206,18 +206,18 @@ def parse_chat_response(
     usage = envelope.get("usage")
     in_tok = out_tok = cached_tok = reasoning_tok = None
     if isinstance(usage, dict):
-        raw_in = usage.get("prompt_tokens")
-        raw_out = usage.get("completion_tokens")
-        in_tok = raw_in if isinstance(raw_in, int) and raw_in >= 0 else None
-        out_tok = raw_out if isinstance(raw_out, int) and raw_out >= 0 else None
+
+        def _non_neg_int(val: Any) -> int | None:
+            return val if isinstance(val, int) and not isinstance(val, bool) and val >= 0 else None
+
+        in_tok = _non_neg_int(usage.get("prompt_tokens"))
+        out_tok = _non_neg_int(usage.get("completion_tokens"))
         p_details = usage.get("prompt_tokens_details")
         if isinstance(p_details, dict):
-            raw_cached = p_details.get("cached_tokens")
-            cached_tok = raw_cached if isinstance(raw_cached, int) and raw_cached >= 0 else None
+            cached_tok = _non_neg_int(p_details.get("cached_tokens"))
         c_details = usage.get("completion_tokens_details")
         if isinstance(c_details, dict):
-            raw_reason = c_details.get("reasoning_tokens")
-            reasoning_tok = raw_reason if isinstance(raw_reason, int) and raw_reason >= 0 else None
+            reasoning_tok = _non_neg_int(c_details.get("reasoning_tokens"))
 
     return LLMResponse(
         data=parsed,

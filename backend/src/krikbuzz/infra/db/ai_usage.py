@@ -26,13 +26,24 @@ def compute_cost_usd(
     price_cached_per_mtok: Decimal,
     price_output_per_mtok: Decimal,
     price_reasoning_per_mtok: Decimal,
+    reasoning_included_in_output: bool = True,
 ) -> Decimal:
-    """Compute exact estimated cost in USD from token counts and per-million-token prices."""
+    """Compute exact estimated cost in USD from token counts and per-million-token prices.
+
+    OpenAI/Azure Chat Completions v1 reports `cached_tokens` inside `prompt_tokens` and
+    `reasoning_tokens` inside `completion_tokens`. Set `reasoning_included_in_output=False`
+    only for providers that bill/report reasoning tokens separately from `output_tokens`.
+    """
     safe_in = max(0, input_tokens)
     safe_cached = max(0, min(cached_tokens, safe_in))
     billable_in = safe_in - safe_cached
     safe_out = max(0, output_tokens)
     safe_reason = max(0, reasoning_tokens)
+    if reasoning_included_in_output:
+        safe_reason = min(safe_reason, safe_out)
+        billable_out = safe_out - safe_reason
+    else:
+        billable_out = safe_out
     cached_rate = price_cached_per_mtok if price_cached_per_mtok > 0 else price_input_per_mtok
     reason_rate = (
         price_reasoning_per_mtok if price_reasoning_per_mtok > 0 else price_output_per_mtok
@@ -40,7 +51,7 @@ def compute_cost_usd(
     total = (
         Decimal(billable_in) * price_input_per_mtok
         + Decimal(safe_cached) * cached_rate
-        + Decimal(safe_out) * price_output_per_mtok
+        + Decimal(billable_out) * price_output_per_mtok
         + Decimal(safe_reason) * reason_rate
     ) / _ONE_MILLION
     return total.quantize(_MICRO_USD, rounding=ROUND_HALF_UP)

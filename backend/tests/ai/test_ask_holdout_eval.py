@@ -39,6 +39,15 @@ async def test_ask_datasets_meet_grounding_and_refusal_gates() -> None:
     assert r250["correctRefusalRate"] == 1.0
     assert r250["unsupportedAccepted"] == 0
 
+    r_v3 = await evaluate_ask(
+        load_ask_dataset(AI_DIR / "ask_fix_v3_eval.json"), None, use_fallback_only=True
+    )
+    assert r_v3["totalCases"] >= 100
+    assert r_v3["intentAccuracy"] >= 0.98
+    assert r_v3["correctRefusalRate"] == 1.0
+    assert r_v3["unsupportedAccepted"] == 0
+    assert r_v3["incorrectRefusals"] == 0
+
 
 class _DummyLimiter(RateLimiter):
     def __init__(self) -> None:

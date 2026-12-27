@@ -93,6 +93,9 @@ else
   if [[ -n "${DB_SSL_CA_FILE}" ]]; then
     HOST_CA="$(to_native_path "${DB_SSL_CA_FILE}")"
     RUN_ARGS+=(-v "${HOST_CA}:/tmp/db-ca.pem:ro" -e "PGSSLROOTCERT=/tmp/db-ca.pem")
+  elif [[ "${DB_SSL_MODE}" == "verify-full" || "${DB_SSL_MODE}" == "verify-ca" ]]; then
+    # libpq ignores the system CA bundle unless PGSSLROOTCERT is explicitly provided.
+    RUN_ARGS+=(-e "PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt")
   fi
 
   echo "==> Dumping external PostgreSQL database '${DB_NAME}' on ${DB_HOST}:${DB_PORT} (sslmode=${DB_SSL_MODE})..."

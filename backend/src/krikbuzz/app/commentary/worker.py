@@ -234,51 +234,119 @@ class CommentaryWorker:
             return 0
 
         now = time.monotonic()
-        if self._min_spacing_s > 0 and now - self._last_request_at < self._min_spacing_s:
+        spacing_ok = self._min_spacing_s <= 0 or now - self._last_request_at >= self._min_spacing_s
+        if self._mode != "priority" and not spacing_ok:
             return 0
+
+        routine_jobs: list[ClaimedJob] = []
+        jobs: list[ClaimedJob] = []
+        is_historical = False
 
         async with self._sessions() as session, session.begin():
-            live_due = await commentary_db.count_due_jobs(session, live_only=True)
-            if live_due > 0:
-                if self._first_pending_seen_at is None:
-                    self._first_pending_seen_at = now
-                waited = now - self._first_pending_seen_at
-                should_claim = (
-                    force_flush
-                    or self._batch_size == 1
-                    or live_due >= self._batch_size
-                    or waited >= self._max_wait_s
+            if self._mode == "priority":
+                due_live = await commentary_db.list_due_live_payloads(
+                    session, limit=max(32, self._batch_size * 4)
                 )
-                if not should_claim:
-                    return 0
-                jobs = await commentary_db.claim_jobs(
-                    session, limit=self._batch_size, live_lane=True
-                )
-                is_historical = False
-                if jobs:
+                if due_live:
+                    routine_seqs = [
+                        seq for seq, payload in due_live if not is_priority_delivery(payload)
+                    ]
+                    ai_seqs = [seq for seq, payload in due_live if is_priority_delivery(payload)]
+                    if ai_seqs:
+                        if self._first_pending_seen_at is None:
+                            self._first_pending_seen_at = now
+                    else:
+                        self._first_pending_seen_at = None
+
+                    # Routine deterministic deliveries publish immediately without waiting for
+                    # AI batching or LLM spacing delays.
+                    if routine_seqs:
+                        routine_jobs = await commentary_db.claim_jobs_by_seqs(
+                            session, seqs=routine_seqs, live_lane=True
+                        )
+                    if ai_seqs and spacing_ok:
+                        waited = now - (self._first_pending_seen_at or now)
+                        should_claim_ai = (
+                            force_flush
+                            or self._batch_size == 1
+                            or len(ai_seqs) >= self._batch_size
+                            or waited >= self._max_wait_s
+                        )
+                        if should_claim_ai:
+                            jobs = await commentary_db.claim_jobs_by_seqs(
+                                session, seqs=ai_seqs[: self._batch_size], live_lane=True
+                            )
+                            if jobs:
+                                self._first_pending_seen_at = None
+                    if not routine_jobs and not jobs:
+                        return 0
+                else:
                     self._first_pending_seen_at = None
+                    if not spacing_ok:
+                        return 0
+                    if not force_flush and now - self._last_recovery_at < self._recovery_interval_s:
+                        return 0
+                    prefer_oldest = (self._recovery_counter % 5) == 4
+                    jobs = await commentary_db.claim_jobs(
+                        session,
+                        limit=self._batch_size,
+                        prefer_oldest=prefer_oldest,
+                        live_lane=False,
+                    )
+                    is_historical = True
+                    if jobs:
+                        self._recovery_counter += 1
+                        self._last_recovery_at = now
             else:
-                self._first_pending_seen_at = None
-                if not force_flush and now - self._last_recovery_at < self._recovery_interval_s:
-                    return 0
-                # Starvation guard: every 5th recovery claim picks the oldest job first.
-                prefer_oldest = (self._recovery_counter % 5) == 4
-                jobs = await commentary_db.claim_jobs(
-                    session,
-                    limit=self._batch_size,
-                    prefer_oldest=prefer_oldest,
-                    live_lane=False,
-                )
-                is_historical = True
-                if jobs:
-                    self._recovery_counter += 1
-                    self._last_recovery_at = now
+                live_due = await commentary_db.count_due_jobs(session, live_only=True)
+                if live_due > 0:
+                    if self._first_pending_seen_at is None:
+                        self._first_pending_seen_at = now
+                    waited = now - self._first_pending_seen_at
+                    should_claim = (
+                        force_flush
+                        or self._batch_size == 1
+                        or live_due >= self._batch_size
+                        or waited >= self._max_wait_s
+                    )
+                    if not should_claim:
+                        return 0
+                    jobs = await commentary_db.claim_jobs(
+                        session, limit=self._batch_size, live_lane=True
+                    )
+                    is_historical = False
+                    if jobs:
+                        self._first_pending_seen_at = None
+                else:
+                    self._first_pending_seen_at = None
+                    if not force_flush and now - self._last_recovery_at < self._recovery_interval_s:
+                        return 0
+                    # Starvation guard: every 5th recovery claim picks the oldest job first.
+                    prefer_oldest = (self._recovery_counter % 5) == 4
+                    jobs = await commentary_db.claim_jobs(
+                        session,
+                        limit=self._batch_size,
+                        prefer_oldest=prefer_oldest,
+                        live_lane=False,
+                    )
+                    is_historical = True
+                    if jobs:
+                        self._recovery_counter += 1
+                        self._last_recovery_at = now
 
-        if not jobs:
-            return 0
+        processed = 0
+        if routine_jobs:
+            routine_facts = {j.seq: build_commentary_input(j.payload) for j in routine_jobs}
+            await self._write_deterministic_all(
+                routine_jobs, routine_facts, model_label="priority_template"
+            )
+            processed += len(routine_jobs)
 
-        await self._process_batch(jobs, is_historical=is_historical)
-        return len(jobs)
+        if jobs:
+            await self._process_batch(jobs, is_historical=is_historical)
+            processed += len(jobs)
+
+        return processed
 
     async def _process_batch(self, jobs: list[ClaimedJob], *, is_historical: bool) -> None:
         facts_by_seq = {j.seq: build_commentary_input(j.payload) for j in jobs}
@@ -345,7 +413,13 @@ class CommentaryWorker:
             return
         except LLMMalformedResponse as exc:
             self.provider_failures += 1
-            await self._fail_permanent_all(jobs, type(exc).__name__)
+            err_code = "malformed:content_filter" if exc.content_filtered else type(exc).__name__
+            await self._malformed_fallback_all(
+                jobs,
+                facts_by_seq,
+                err_code,
+                immediate=exc.content_filtered,
+            )
             return
 
         elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -353,6 +427,9 @@ class CommentaryWorker:
         valid, invalid = validate_batch_response(resp.data, expected_seqs, facts_by_seq)
         job_by_seq = {j.seq: j for j in jobs}
         outbox_to_publish: list[tuple[int, str]] = []
+
+        validation_fallbacks_written = 0
+        validation_max = min(self._max_permanent, 2)
 
         async with self._sessions() as session, session.begin():
             for seq, text_val in valid.items():
@@ -382,29 +459,64 @@ class CommentaryWorker:
             for seq, reason in invalid.items():
                 job = job_by_seq[seq]
                 self.validation_rejections += 1
+                err_code = f"validation:{reason}"
                 log.info(
                     "commentary_validation_rejected",
                     extra={"ball_seq": seq, "reason": reason, "attempt": job.attempts},
                 )
-                unavail_frame = commentary_frame(
-                    cycle_no=job.cycle_no,
-                    ball_seq=seq,
-                    status="unavailable",
-                )
-                outcome = await commentary_db.mark_permanent_failure(
-                    session,
-                    seq=seq,
-                    claim_token=job.claim_token,
-                    error_code=f"validation:{reason}",
-                    max_permanent=self._max_permanent,
-                    retry_backoff_s=5.0,
-                    unavailable_frame=unavail_frame,
-                )
-                if outcome is not None and outcome[0] == "unavailable" and outcome[1] is not None:
-                    outbox_to_publish.append((outcome[1], unavail_frame))
+                if job.permanent_failures + 1 >= validation_max:
+                    line = build_deterministic_commentary(facts_by_seq[seq])
+                    fb_frame = commentary_frame(
+                        cycle_no=job.cycle_no,
+                        ball_seq=seq,
+                        status="ready",
+                        commentary=line,
+                    )
+                    oid = await commentary_db.mark_validation_fallback(
+                        session,
+                        seq=seq,
+                        claim_token=job.claim_token,
+                        commentary_text=line,
+                        latency_ms=elapsed_ms,
+                        error_code=err_code,
+                        max_permanent=self._max_permanent,
+                        outbox_frame=fb_frame,
+                    )
+                    if oid is not None:
+                        outbox_to_publish.append((oid, fb_frame))
+                        self.fallback_count += 1
+                        validation_fallbacks_written += 1
+                else:
+                    unavail_frame = commentary_frame(
+                        cycle_no=job.cycle_no,
+                        ball_seq=seq,
+                        status="unavailable",
+                    )
+                    outcome = await commentary_db.mark_permanent_failure(
+                        session,
+                        seq=seq,
+                        claim_token=job.claim_token,
+                        error_code=err_code,
+                        max_permanent=self._max_permanent,
+                        retry_backoff_s=5.0,
+                        unavailable_frame=unavail_frame,
+                    )
+                    if (
+                        outcome is not None
+                        and outcome[0] == "unavailable"
+                        and outcome[1] is not None
+                    ):
+                        outbox_to_publish.append((outcome[1], unavail_frame))
 
         if outbox_to_publish and self._publisher is not None:
             await self._publisher(outbox_to_publish)
+        if self._budget_guard is not None and validation_fallbacks_written > 0:
+            for _ in range(validation_fallbacks_written):
+                await self._budget_guard.record_fallback(
+                    feature="commentary",
+                    provider="deterministic",
+                    deployment="validation_fallback",
+                )
 
     async def _write_deterministic_all(
         self,
@@ -415,6 +527,7 @@ class CommentaryWorker:
     ) -> None:
         """Persist strictly grounded deterministic commentary honestly tagged as non-LLM."""
         outbox_to_publish: list[tuple[int, str]] = []
+        written_count = 0
         async with self._sessions() as session, session.begin():
             for job in jobs:
                 line = build_deterministic_commentary(facts_by_seq[job.seq])
@@ -437,10 +550,11 @@ class CommentaryWorker:
                 if oid is not None:
                     outbox_to_publish.append((oid, frame))
                     self.fallback_count += 1
+                    written_count += 1
         if outbox_to_publish and self._publisher is not None:
             await self._publisher(outbox_to_publish)
-        if self._budget_guard is not None:
-            for _ in jobs:
+        if self._budget_guard is not None and written_count > 0:
+            for _ in range(written_count):
                 await self._budget_guard.record_fallback(
                     feature="commentary", provider="deterministic", deployment=model_label
                 )
@@ -469,6 +583,71 @@ class CommentaryWorker:
                     outbox_to_publish.append((oid, frame))
         if outbox_to_publish and self._publisher is not None:
             await self._publisher(outbox_to_publish)
+
+    async def _malformed_fallback_all(
+        self,
+        jobs: list[ClaimedJob],
+        facts_by_seq: dict[int, dict[str, Any]],
+        error_code: str,
+        *,
+        immediate: bool = False,
+    ) -> None:
+        """Bound retries for malformed LLM responses and fall back to grounded text."""
+        outbox_to_publish: list[tuple[int, str]] = []
+        fallbacks_written = 0
+        retry_cap = min(self._max_permanent, 2)
+        async with self._sessions() as session, session.begin():
+            for job in jobs:
+                if immediate or job.permanent_failures + 1 >= retry_cap:
+                    line = build_deterministic_commentary(facts_by_seq[job.seq])
+                    fb_frame = commentary_frame(
+                        cycle_no=job.cycle_no,
+                        ball_seq=job.seq,
+                        status="ready",
+                        commentary=line,
+                    )
+                    oid = await commentary_db.mark_validation_fallback(
+                        session,
+                        seq=job.seq,
+                        claim_token=job.claim_token,
+                        commentary_text=line,
+                        latency_ms=0,
+                        error_code=error_code,
+                        max_permanent=self._max_permanent,
+                        outbox_frame=fb_frame,
+                    )
+                    if oid is not None:
+                        outbox_to_publish.append((oid, fb_frame))
+                        self.fallback_count += 1
+                        fallbacks_written += 1
+                else:
+                    unavail_frame = commentary_frame(
+                        cycle_no=job.cycle_no, ball_seq=job.seq, status="unavailable"
+                    )
+                    outcome = await commentary_db.mark_permanent_failure(
+                        session,
+                        seq=job.seq,
+                        claim_token=job.claim_token,
+                        error_code=error_code,
+                        max_permanent=self._max_permanent,
+                        retry_backoff_s=5.0,
+                        unavailable_frame=unavail_frame,
+                    )
+                    if (
+                        outcome is not None
+                        and outcome[0] == "unavailable"
+                        and outcome[1] is not None
+                    ):
+                        outbox_to_publish.append((outcome[1], unavail_frame))
+        if outbox_to_publish and self._publisher is not None:
+            await self._publisher(outbox_to_publish)
+        if self._budget_guard is not None and fallbacks_written > 0:
+            for _ in range(fallbacks_written):
+                await self._budget_guard.record_fallback(
+                    feature="commentary",
+                    provider="deterministic",
+                    deployment="validation_fallback",
+                )
 
     async def _fail_permanent_all(self, jobs: list[ClaimedJob], error_code: str) -> None:
         outbox_to_publish: list[tuple[int, str]] = []

@@ -159,6 +159,7 @@ Never run `docker compose down -v` against production or development volumes con
 ## Troubleshooting
 
 - **`Unverified TLS ('require') is rejected in production`:** Set `DB_SSL_MODE=verify-full` (and remove `?sslmode=require` from `DATABASE_URL`). If using a non-system CA, mount it and set `DB_SSL_CA_FILE`.
+- **`PGSSLROOTCERT` / certificate verification failure in `backup.sh` or `restore.sh`:** The `postgres:18-alpine` client image includes `ca-certificates-bundle` (118 roots; omits legacy `DigiCert Global Root CA`), and `libpq` ignores it unless `PGSSLROOTCERT` is set. Both scripts now pass `PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt` automatically when `DB_SSL_CA_FILE` is empty and `DB_SSL_MODE` is `verify-full`/`verify-ca`. To pin a custom CA or the VM's host bundle, set `DB_SSL_CA_FILE=/etc/ssl/certs/ca-certificates.crt` — never disable TLS verification.
 - **`DB_SSL_MODE conflicts with sslmode query parameter`:** Set TLS policy in one place only (prefer `DB_SSL_MODE=verify-full` and omit `sslmode` from `DATABASE_URL`).
 - **Brief `503` after Redis restart in Mode C:** Expected while Caddy's `health_interval 10s` probes `/api/ready` and re-enables both upstreams.
 - **403 on WebSocket upgrade:** Ensure `CORS_ALLOWED_ORIGINS` matches the exact browser origin (`https://krikbuzz.krrishbhanushali.tech` or `http://127.0.0.1:<port>`).

@@ -178,6 +178,53 @@ _FORBIDDEN_WORDS = frozenset(
     }
 )
 
+_SPEED_UNITS = frozenset({"km/h", "kph", "mph"})
+_URL_PREFIXES = frozenset({"http://", "https://", "www."})
+# Allow simple English inflections on single-word forbidden nouns/verbs while avoiding substring
+# collisions ("mph"/"Mpho", "rain"/"strain", "wind"/"winding", "record"/"recorded").
+_WORD_INFLECTIONS: dict[str, str] = {
+    "yorker": r"yorkers?",
+    "bouncer": r"bouncers?",
+    "googly": r"(?:googly|googlies)",
+    "doosra": r"doosras?",
+    "scoop": r"scoops?",
+    "crowd": r"crowds?",
+    "spectator": r"spectators?",
+    "roars": r"roars?",
+    "erupts": r"erupts?",
+    "stadium": r"stadiums?",
+    "rain": r"rain(?:s|ing|ed|y)?",
+    "wind": r"wind(?:s|y)?",
+    "seams": r"seams?",
+    "smiles": r"smiles?",
+    "grins": r"grins?",
+    "century": r"(?:century|centuries)",
+    "maiden": r"maidens?",
+    "fifer": r"fifers?",
+    "record": r"records?",
+}
+
+
+def _compile_forbidden_patterns() -> tuple[re.Pattern[str], ...]:
+    patterns: list[re.Pattern[str]] = []
+    for phrase in _FORBIDDEN_PHRASES:
+        if phrase in _URL_PREFIXES:
+            patterns.append(re.compile(re.escape(phrase), re.IGNORECASE))
+        elif phrase in _SPEED_UNITS:
+            # Reject attached or separated numeric prefixes (e.g. "90mph", "90 mph", "150km/h")
+            # while allowing letters on either side (e.g. "Mpho", "triumph").
+            patterns.append(re.compile(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", re.IGNORECASE))
+        elif phrase in _WORD_INFLECTIONS:
+            patterns.append(
+                re.compile(rf"(?<![a-z]){_WORD_INFLECTIONS[phrase]}(?![a-z])", re.IGNORECASE)
+            )
+        else:
+            patterns.append(re.compile(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", re.IGNORECASE))
+    return tuple(patterns)
+
+
+_FORBIDDEN_PATTERNS = _compile_forbidden_patterns()
+
 _WICKET_WORDS = re.compile(
     r"\b(out|bowled|caught|lbw|stumped|run[\s-]out|wicket|dismissed|departs)\b", re.IGNORECASE
 )
@@ -315,8 +362,8 @@ def validate_commentary(text: str, facts: dict[str, Any]) -> tuple[bool, str | N
         return False, "markup"
 
     low = cleaned.lower()
-    for phrase in _FORBIDDEN_PHRASES:
-        if phrase in low:
+    for pattern in _FORBIDDEN_PATTERNS:
+        if pattern.search(cleaned):
             return False, "unsupported_description"
 
     words = [w.lower() for w in _WORD_RE.findall(cleaned)]
