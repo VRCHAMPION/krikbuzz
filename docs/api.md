@@ -56,7 +56,7 @@ Rate limits are PostgreSQL-backed (`rate_counters`): failed logins default to 10
 | Method | Path | Auth | Query / Body | Purpose | Status codes |
 | --- | --- | --- | --- | --- | --- |
 | `POST` | `/api/matches/{match_id}/chat` | Bearer | `{"text": "..."}` (body limit `≤ 16 KB` / chat cap) | Rolling limit `5 messages / 10s`, fail-closed AI moderation (`422` abuse, `503` outage), persists & broadcasts | `201`, `400`, `401`, `404`, `422`, `429`, `503` |
-| `GET` | `/api/matches/{match_id}/chat` | Public | `before=<messageId>` (older) **OR** `after=<approvedSeq>` (reconnect), `limit` (≤ 50) | Cursor-based approved chat history; never pass `before` and `after` together | `200`, `400`, `404` |
+| `GET` | `/api/matches/{match_id}/chat` | Public | `before=<messageId>` (older) **OR** `after=<approvedSeq>` (reconnect), `limit` (`1..100`, default `50`) | Cursor-based approved chat history; never pass `before` and `after` together | `200`, `400`, `404` |
 
 > **Important distinction:** `before` takes string `message.id` (history pagination), whereas `after` takes integer `cursor` (`approved_seq`, commit-ordered reconnect recovery).
 
@@ -85,8 +85,8 @@ All endpoints return `Cache-Control: no-store` and are rate-limited per client I
 | --- | --- | --- | --- | --- | --- |
 | `GET` | `/api/push/config` | Public | — | Reports `{enabled, publicKey}` (never exposes private VAPID key) | `200` |
 | `POST` | `/api/push/subscriptions` | Public (opt. Bearer) | Subscription JSON (endpoint validated against SSRF allowlist) | Registers device push subscription and returns device token | `201`, `400`, `429`, `503` |
-| `PATCH` | `/api/push/subscriptions/{subscription_id}` | `X-Push-Device-Token` | Notification preference flags | Updates alert preferences for that device only | `200`, `400`, `401`, `404` |
-| `DELETE` | `/api/push/subscriptions/{subscription_id}` | `X-Push-Device-Token` | — | Deletes device push subscription | `200`, `204`, `401`, `404` |
+| `PATCH` | `/api/push/subscriptions/{subscription_id}` | `X-Push-Device-Token` (or Bearer for signed-in owner) | Notification preference flags | Updates alert preferences for that device only (unknown/unowned returns `404`) | `200`, `400`, `404` |
+| `DELETE` | `/api/push/subscriptions/{subscription_id}` | `X-Push-Device-Token` (or Bearer for signed-in owner) | — | Deletes device push subscription (unknown/unowned returns `404`) | `200`, `204`, `400`, `404` |
 
 ---
 
@@ -94,7 +94,7 @@ All endpoints return `Cache-Control: no-store` and are rate-limited per client I
 
 - **Endpoint:** `WS /ws?matchId=demo&since=<non-negative integer>`
 - **Authentication:** Anonymous read-only stream; no credentials ride on `/ws`.
-- **Origin policy:** Missing `Origin` allowed for non-browser CLI/load-test clients; present `Origin` must match `CORS_ALLOWED_ORIGINS` or the request `Host` header, otherwise rejected pre-accept with close code `1008`.
+- **Origin policy:** Missing `Origin` allowed for non-browser CLI/load-test clients; present `Origin` must match `CORS_ALLOWED_ORIGINS` or the request `Host` header, otherwise rejected pre-upgrade with HTTP `403 Forbidden` (browsers surface close code `1006`, zero frames sent).
 - **Handover algorithm:** Register subscriber → capture high-water mark `H` → replay committed deliveries `(since, H]` in ascending `seq` → send `replay_complete` → drain buffered live frames with `seq > H` without gaps or duplicates.
 
 | Frame `type` | Carries top-level `seq`? | Meaning |
@@ -104,11 +104,11 @@ All endpoints return `Cache-Control: no-store` and are rate-limited per client I
 | `replay_complete` | No | End of replay phase (`fromSeq`, `toSeq`, `count`) |
 | `heartbeat` | No | Periodic keepalive frame |
 | `match_transition` | No | `cycle_completed`, `cycle_abandoned`, or `cycle_started` |
-| `commentary_updated` | No (`ballSeq`) | Async commentary status/text update; never advances `seq` |
+| `commentary` | No (`ballSeq`) | Async commentary status/text update; never advances `seq` |
 | `over_settled` | No | Prediction settlement notice |
 | `leaderboard_updated` | No | Signals clients to refresh rankings |
 | `chat` | No (`message.cursor`) | Approved, persisted chat message |
 | `innings_summary` | No | Ready innings/match summary event |
 | `error` | No | Pre-close protocol error (`BAD_REQUEST`, `UNKNOWN_MATCH`, `NOT_READY`) |
 
-Close codes: `1008` (forbidden origin), `1012` (graceful shutdown / service restart), `1013` (not ready / try later), `4400` (bad request), `4404` (unknown match).
+Close codes: `1012` (graceful shutdown / service restart), `1013` (not ready / try later), `4400` (bad request), `4404` (unknown match), `4408` (slow consumer backpressure). Foreign browser `Origin` headers are rejected pre-upgrade with HTTP `403 Forbidden` (surfaced by browsers as `1006`).

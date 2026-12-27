@@ -17,7 +17,26 @@ const STORE_SUMMARIES = 'public_summaries';
 const RECORD_VERSION = 1;
 const MAX_RECENT_BALLS = 24;
 const MAX_SUMMARIES = 3;
+const OFFLINE_DISABLED_PREFIX = 'krikbuzz:offlineDisabled:';
 export const OFFLINE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function isOfflineSavingDisabled(matchId: string): boolean {
+  try {
+    return window.localStorage.getItem(`${OFFLINE_DISABLED_PREFIX}${matchId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setOfflineSavingDisabled(matchId: string, disabled: boolean): void {
+  try {
+    const key = `${OFFLINE_DISABLED_PREFIX}${matchId}`;
+    if (disabled) window.localStorage.setItem(key, '1');
+    else window.localStorage.removeItem(key);
+  } catch {
+    /* ignore storage failures */
+  }
+}
 
 export interface StoredMatchRecord {
   version: number;
@@ -108,6 +127,7 @@ function isValidStoredView(raw: unknown, expectedMatchId: string): raw is LiveVi
 }
 
 export async function saveOfflineMatch(matchId: string, view: LiveView): Promise<boolean> {
+  if (isOfflineSavingDisabled(matchId)) return false;
   const db = await openDb();
   if (!db) return false;
   const now = Date.now();
@@ -180,6 +200,7 @@ export async function saveOfflineSummaries(
   matchId: string,
   items: StoredSummaryItem[],
 ): Promise<boolean> {
+  if (isOfflineSavingDisabled(matchId)) return false;
   const db = await openDb();
   if (!db) return false;
   const bounded = items.slice(0, MAX_SUMMARIES).map((s) => ({

@@ -292,3 +292,46 @@ async def test_ask_rate_limit_429_and_admin_new_match_isolation(live_database: s
                 assert int(r.headers["Retry-After"]) >= 1
         assert statuses[:10] == [200] * 10
         assert statuses[10] == 429
+
+
+async def test_ask_recovers_deterministic_last_over_and_hinglish_when_llm_says_earlier_cycle(
+    live_database: str,
+) -> None:
+    """When the LLM wrongly returns earlier_cycle/off_topic, valid current-match intents recover."""
+    async with running_server(live_database) as server:
+        # Advance 8 balls so Over 1 is completed and Over 2 is in progress.
+        await server.step(8)
+        llm = _FakeAskLLM(
+            lambda _p: _intent_json("unsupported", unsupported_reason="earlier_cycle")
+        )
+        server.app.state.ask = AskService(
+            server.app.state.session_factory,
+            RateLimiter(server.app.state.session_factory),
+            LLMRouter({"ask": FeatureSlot(provider=llm, semaphore=asyncio.Semaphore(2))}),
+            rate_limit=50,
+        )
+
+        last_ov = await server.http.post(
+            "/api/matches/demo/ask",
+            json={"question": "How many runs were scored in the last over?"},
+        )
+        assert last_ov.status_code == 200
+        assert last_ov.json()["intent"] == "last_over"
+        assert last_ov.json()["status"] == "answered"
+        assert last_ov.json()["usedFallback"] is True
+
+        hinglish = await server.http.post(
+            "/api/matches/demo/ask",
+            json={"question": "Sabse zyada run kisne banaye?"},
+        )
+        assert hinglish.status_code == 200
+        assert hinglish.json()["intent"] == "top_scorer"
+        assert hinglish.json()["status"] == "answered"
+
+        # Genuine previous-match question MUST remain refused.
+        prev_match = await server.http.post(
+            "/api/matches/demo/ask",
+            json={"question": "Who won the previous match?"},
+        )
+        assert prev_match.status_code == 200
+        assert prev_match.json()["kind"] == "refusal"

@@ -107,6 +107,30 @@ def _check_ownership(
         raise AppError("Subscription not found", code="NOT_FOUND", status_code=404)
 
 
+def _player_display_name(raw: object, fallback: str = "Batter") -> str:
+    """Safely extract a human-readable player name from dict, string, or legacy values."""
+    if isinstance(raw, dict):
+        name = raw.get("name")
+        if isinstance(name, str) and name.strip():
+            return _safe_label(name, fallback)
+        return fallback
+    if isinstance(raw, str):
+        return _safe_label(raw, fallback)
+    return fallback
+
+
+def _safe_label(raw: str, fallback: str) -> str:
+    cleaned = raw.strip()
+    if not cleaned:
+        return fallback
+    low = cleaned.lower()
+    if low in ("[object object]", "undefined", "null", "none"):
+        return fallback
+    if cleaned.startswith("{") and cleaned.endswith("}"):
+        return fallback
+    return cleaned
+
+
 def _extract_events(ctx: DeliveryContext) -> list[tuple[str, str, str, dict[str, Any]]]:
     """Derive authoritative notification events strictly from the committed delivery payload.
 
@@ -118,12 +142,15 @@ def _extract_events(ctx: DeliveryContext) -> list[tuple[str, str, str, dict[str,
     score = payload.get("scoreAfter") or {}
     runs = int(score.get("runs", 0))
     wkts = int(score.get("wickets", 0))
-    team_code = str(payload.get("battingTeamCode") or "")
+    team_raw = payload.get("battingTeamCode")
+    team_code = (
+        _safe_label(team_raw, "Batting team") if isinstance(team_raw, str) else "Batting team"
+    )
     team_label = team_code
     if ctx.state is not None:
         try:
             inn = ctx.state.innings[ctx.innings - 1]
-            team_label = ctx.state.setup.team(inn.batting_team_id).name
+            team_label = _safe_label(ctx.state.setup.team(inn.batting_team_id).name, team_code)
         except Exception:
             team_label = team_code
 
@@ -147,8 +174,8 @@ def _extract_events(ctx: DeliveryContext) -> list[tuple[str, str, str, dict[str,
 
     wicket = payload.get("wicket")
     if isinstance(wicket, dict):
-        out_name = str(wicket.get("playerOut") or "Batter")
-        kind = str(wicket.get("kind") or "out").replace("_", " ")
+        out_name = _player_display_name(wicket.get("playerOut"), "Batter")
+        kind = _safe_label(str(wicket.get("kind") or "out").replace("_", " "), "out")
         title = f"Wicket! {out_name} is out"
         body = f"{out_name} ({kind}). {team_label} {runs}/{wkts}."
         events.append(

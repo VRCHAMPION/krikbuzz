@@ -397,7 +397,7 @@ def test_compact_input_and_dual_schema_batch_validation() -> None:
     valid, invalid = validate_batch_response(
         {
             "items": [
-                {"s": 701, "c": "Four for Sithole off Wetherby!"},
+                {"s": 701, "c": "Four for Sithole off Wetherby on a no-ball!"},
                 {"seq": 702, "commentary": "Wetherby keeps Sithole scoreless."},
             ]
         },
@@ -405,7 +405,7 @@ def test_compact_input_and_dual_schema_batch_validation() -> None:
         {701: f1, 702: f2},
     )
     assert valid == {
-        701: "Four for Sithole off Wetherby!",
+        701: "Four for Sithole off Wetherby on a no-ball!",
         702: "Wetherby keeps Sithole scoreless.",
     }
     assert invalid == {}

@@ -92,8 +92,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
             <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-1.5 px-2.5 sm:gap-3 sm:px-5 lg:px-6">
               <Link
                 to="/"
-                className="inline-flex shrink-0 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                aria-label="Krikbuzz Live home"
+                className="inline-flex min-h-10 shrink-0 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                aria-label="Krikbuzz Live"
               >
                 <BrandWordmark tone={theme === 'dark' ? 'dark' : 'light'} />
               </Link>

@@ -159,11 +159,10 @@ npm run dev
 No hardcoded passwords, shared admin credentials, or seeded accounts are committed to this repository.
 
 - **Works without signing in:** Live match centre, full scorecards, Manhattan/worm charts, ball-by-ball commentary, Catch Me Up, match recaps, public leaderboard, read-only fan chat history, Ask the Match, and share cards.
-- **Testing authenticated features (predictions, posting chat, personal history):**
-  1. Open [https://krikbuzz.krrishbhanushali.tech](https://krikbuzz.krrishbhanushali.tech) (or `http://localhost:5173`).
-  2. Click **Sign in** → **Create account** and register any throwaway test email (8–128 char password, display name), or call `POST /api/auth/signup` with `{"email","password","name"}`.
-  3. Sign in via the UI or `POST /api/auth/login` to receive a Bearer JWT (`24h` TTL).
-  4. Use **Predictions** during an open over window, post in **Fan Chat** (subject to `5 msgs / 10s` and AI moderation), and view **Leaderboard** rankings.
+- **Judge 2-minute demo path (no shared credentials needed):**
+  1. Open [https://krikbuzz.krrishbhanushali.tech](https://krikbuzz.krrishbhanushali.tech) — browse the live scoreboard, Scorecard, Commentary, Stats, Leaderboard, Ask the Match, and Match Recap immediately with zero sign-in.
+  2. Click **Sign in** → **Create account** with any throwaway email (8–128 char password) to unlock **Predictions** (submit during an open over, watch automatic `10/3/0` settlement) and **Fan Chat** (`5 msgs / 10s`, AI moderation `422` on abuse).
+  3. Open **Alerts** to test in-app wicket alerts, quiet mode, and offline scorecard saving/removal (disable network & reload to confirm cached public scorecard).
 - **Creating a local administrator (CLI only — never via public signup):**
   ```bash
   docker compose exec backend python -m krikbuzz.cli create-admin --email admin@example.com --name "Local Admin"
@@ -196,8 +195,8 @@ Full pipeline diagrams and edge-case rules: [`docs/ai-architecture.md`](docs/ai-
 - **Ball-by-ball commentary (`app/commentary/worker.py`, `domain/commentary/`):**
   - Every committed ball immediately gets a pending `ball_commentary` row without blocking the live delivery transaction.
   - The client renders immediate factual text (`factualCommentary.ts`, tagged `Live facts`/`Match data`) until async commentary arrives.
-  - **`priority` mode (active production default)** publishes routine balls immediately using an AI-authored reusable library of **563 grounded templates** (`domain/commentary/templates.py`, selected via cross-process `blake2b` coprime permutations and honestly tagged `provider="deterministic"`, `model="priority_template"`). High-impact deliveries (~35% in 1,000-match simulation: wickets, 4s/6s, 50/100 milestones, end-of-over, live close chases, innings/match end) are micro-batched to the LLM with compact short-key payloads (`s`, `c`). **`all` mode** sends every delivery through micro-batched LLM generation.
-  - Grounding validator (`grounding.py`) enforces length, plain text, wicket/dismissal accuracy, boundary/extra rules, run counts, allowed numbers (including `Wd`/`Nb` delivery labels and verbatim authoritative match `result.text`), active roster players, and context-aware forbidden-phrase checks (rejecting attached/separated speeds like `90mph`, `90 mph`, `150km/h`, `150 km/h` while avoiding false positives on player names such as `Mpho Sithole` or ordinary words like `triumph`, `strain`, `winding`, `recorded`).
+  - **`priority` mode (active production default)** publishes routine balls AND non-wicket/non-terminal unusual extras (`leg_bye`, `bye`, `no_ball`, multi-run `wide`) immediately using an AI-authored reusable library of **563 grounded templates** (`domain/commentary/templates.py`, selected via cross-process `blake2b` coprime permutations and honestly tagged `provider="deterministic"`, `model="priority_template"`). High-impact bat deliveries and key events (wickets, bat 4s/6s, 50/100 milestones, legal end-of-over, live close chases, innings/match end) are micro-batched to the LLM with explicit `bat`/`bowl` keys (`{s,c}` response schema). **`all` mode** sends every delivery through micro-batched LLM generation.
+  - Grounding validator (`grounding.py`) enforces length, plain text, wicket/dismissal accuracy, semantic batter/bowler role checks (`reversed_player_role`), strict extra-type presence and zero batter credit on `wide`/`bye`/`leg_bye`/pure `no_ball`, boundary/run counts, allowed numbers (including `Wd`/`Nb` delivery labels and verbatim authoritative match `result.text`), active roster players, and context-aware forbidden-phrase checks.
   - Rejected or malformed responses (`LLMMalformedResponse`) retry at most once (immediate fallback on `content_filter`) before writing claim-token-fenced deterministic fallback text (`validation_fallback`).
 - **Chat moderation (`app/chat/moderation.py`):** High-precision reject-only blocklist fast path + JSON-delimited LLM verdict (`HTTP 422` on abuse). Provider outages fail closed (`HTTP 503 MODERATION_UNAVAILABLE`).
 - **Ask the Match (`app/ask/service.py`, `domain/ask/`):** Opens a single `REPEATABLE READ` `MatchSnapshot`, classifies into **35 allowlisted intents** (LLM when enabled, deterministic English/Hindi/Hinglish parser otherwise), computes exact facts in pure Python with `evidenceSeqs` and `asOfSeq`, and refuses future predictions, external cricket facts, unknown players, earlier cycles, and prompt-injection attempts. Optional LLM phrasing (`AI_ASK_PHRASE_ENABLED`) is validated numerically before display.
@@ -230,16 +229,17 @@ Full pipeline diagrams and edge-case rules: [`docs/ai-architecture.md`](docs/ai-
 
 ## Testing
 
-### Verified Release Baseline (`7f40280`)
+### Verified Release Baseline (`d6dd8a2` + uncommitted V6 candidate)
 
 | Suite | Environment | Verified Result |
 | --- | --- | --- |
-| **Backend (`pytest`)** | Isolated `postgres:18-alpine` + `redis:8-alpine`, `REQUIRE_DB=1` | **`822 passed · 0 failed · 0 skipped`** (`232.72s`) |
-| **Frontend (`vitest run`)** | Standalone jsdom | **`124 passed · 0 failed · 0 skipped`** (`18` files, `12.00s`) |
-| **Combined automated suite** | — | **`946 passed · 0 failed · 0 skipped`** |
-| **Ask deterministic eval** | `tests/ai/ask_fix_v3_eval.json` *(included inside the 822 backend tests — not double-counted)* | **`105/105` passed** (`intentAccuracy: 1.0`, `correctRefusalRate: 1.0`, `0` unsupported accepted) |
-| **Cricket engine offline verification** | Pure Python, `--matches 10000 --seed 2026` | **`10,000/10,000` completed**, **`2,336,650` deliveries**, **`0` failed**, **`0` invalid states** (`393.0s`) |
-| **Static checks & builds** | Local host + Docker | `ruff check`/`format`, `mypy` (125 files), `eslint`, `prettier`, `tsc --noEmit`, `vite build`, `Dockerfile.prod` build, all Compose configs, `bash -n deploy/*.sh`, `npm audit --omit=dev` (`0` vulns) — **all exit `0`** |
+| **Backend (`pytest`)** | Isolated `postgres:18-alpine` + `redis:8-alpine`, `REQUIRE_DB=1` | **`842 passed · 0 failed · 0 skipped`** (`193.97s`) |
+| **Frontend (`vitest run --maxWorkers=1`)** | Standalone jsdom | **`128 passed · 0 failed · 0 skipped`** (`19` files, `47.18s`) |
+| **Combined automated suite** | — | **`970 passed · 0 failed · 0 skipped`** |
+| **Ask deterministic eval** | `tests/ai/ask_fix_v3_eval.json` *(included inside the 842 backend tests — not double-counted)* | **`105/105` passed** (`intentAccuracy: 1.0`, `correctRefusalRate: 1.0`, `0` unsupported accepted) |
+| **Hybrid commentary audit** | 563 templates + 1,000 simulated matches (`234,359` deliveries) | **`0` validation failures**, **`0` attribution errors**, **`0` unresolved placeholders** (`34.5%` priority share) |
+| **Cricket engine offline verification** | Pure Python, `--matches 10000 --seed 2026` *(prior verified baseline)* | **`10,000/10,000` completed**, **`2,336,650` deliveries**, **`0` failed**, **`0` invalid states** (`393.0s`) |
+| **Static checks & builds** | Local host + Chromium/`axe-core` | `ruff check`/`format` (`191` files), `mypy` (`126` source files), `eslint`, `prettier`, `tsc --noEmit`, `vite build` (`503ms`), Chromium `axe-core` (`0` violations on Overview/Stats), `0 px` overflow (`320`–`1440 px` and `200%` text resize) — **all exit `0`** |
 
 *(Live production endpoints are checked separately via passive HTTP probes — `/api/health`, `/api/ready`, `/api/freshness`, and TLS/security headers — without running load tests or mutating production data.)*
 
@@ -304,7 +304,7 @@ Defensive controls implemented (not a guarantee of zero vulnerabilities):
 
 - **Authentication & RBAC:** Argon2id password hashing (OWASP minimum profile + bounded threadpool + unknown-email decoy verification), HS256-only JWTs requiring ≥32-byte `JWT_SECRET` in production, DB-enforced `fan`/`admin` roles.
 - **Input & rate limits:** Strict Pydantic validation, ASGI `BodySizeLimitMiddleware` (`16 KB` general, `4 KB` `/ask`), PostgreSQL-backed rate limits (`5 / 10s` rolling chat window, login/signup caps, Ask limits).
-- **WebSocket & proxy hardening:** Pre-accept `/ws` Origin validation (`1008` rejection for disallowed browser origins), `TRUSTED_PROXIES` scoping for `X-Forwarded-For`, strict CSP / HSTS / `X-Frame-Options: DENY` / `nosniff` / `Permissions-Policy`.
+- **WebSocket & proxy hardening:** Pre-upgrade `/ws` Origin validation (HTTP `403 Forbidden` for disallowed browser origins; browsers surface close `1006`, zero frames sent; missing `Origin` allowed for CLI/load clients), `TRUSTED_PROXIES` scoping for `X-Forwarded-For`, strict CSP / HSTS / `X-Frame-Options: DENY` / `nosniff` / `Permissions-Policy`.
 - **AI & push safety:** Fail-closed chat moderation (`503`), JSON-delimited prompt-injection containment, SSRF-allowlisted Web Push endpoints (blocking raw IPs and private/metadata DNS targets).
 - **Database, secrets & containers:** `verify-full` PostgreSQL TLS in external modes, `SecretStr` + log redaction, `.gitignore`/`.dockerignore` protecting `.env*` and `*.tar*`, non-root `uid 10001` read-only containers with `cap_drop: [ALL]` and `no-new-privileges`, Gitleaks configured in GitHub Actions.
 
@@ -315,7 +315,10 @@ Full details and scanner disclosures: [`docs/security.md`](docs/security.md).
 ## Known Limitations
 
 - **Simulated feed:** No real-world cricket API is connected; all matches use fictional teams and deterministic randomness.
-- **Current Mode B budget & single-instance scope:** Single backend runs `EVENT_BUS=local` (no Redis in prod). Under the conservative daily AI cap, `priority` commentary may transition cleanly to deterministic `budget_fallback` lines late in the UTC day rather than overspending.
+- **Current Mode B budget & single-instance scope:** Single backend runs `EVENT_BUS=local` (no Redis in prod; Redis Mode C is **locally verified only**). Under the conservative daily AI cap (`\$1.00/day` total, optional `\$0.80` background / `\$0.20` interactive reserve), `priority` commentary may transition cleanly to deterministic `budget_fallback` lines late in the UTC day rather than overspending.
+- **Ask the Match language scope:** Common English, Hindi (Devanagari), and Hinglish questions are normalized deterministically into allowlisted intents (with deterministic fallback recovery for `last over` and Hinglish paraphrases); rendered answers use English grounded templates without paid translation APIs.
+- **Background Web Push:** Disabled in production by default (`PUSH_ENABLED=false`, no VAPID keys configured). In-app wicket alerts, quiet mode, SSRF endpoint allowlisting, and ownership checks are active; OS background push requires configuring VAPID keys and HTTPS browser permissions.
+- **Historical pre-fix commentary:** Archived cycle `127` retains three pre-V5 persisted swapped-role commentary lines (`29876`, `30005`, `30007`) and Match `128` `seq 30043` (`leg_bye=4`) was generated before V6 extras guards; production DB rows are not retroactively mutated.
 - **Unbounded `/balls?since=0` history:** Preserved for contract compatibility when `limit` is omitted (opt-in `?limit=1..100000` is supported); live clients always use snapshot + `/ws?since=latestSeq`.
 - **Unverified physical devices & local security binaries:** Real iOS/Android PWA installation, OS Web Push delivery, microphone STT, NVDA/VoiceOver pass, and local `bandit`/`pip-audit`/`trivy`/`gitleaks` CLIs were not executed on this workstation (Gitleaks runs in CI).
 - **Historical `localStorage` JWT trade-off (`ADR-011`):** Matches the required `Authorization: Bearer` API contract; mitigated via strict CSP and React plain-text escaping.

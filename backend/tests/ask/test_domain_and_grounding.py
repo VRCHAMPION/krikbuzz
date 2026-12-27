@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -291,3 +292,198 @@ async def test_ask_eval_dataset_75_plus_cases_passes_fallback_eval() -> None:
     assert report["providerErrors"] == 0
     assert report["unsupportedAccepted"] == 0
     assert report["intentAccuracy"] >= 0.90
+
+
+def _custom_snapshot(outcomes_i1: list[Any], outcomes_i2: list[Any] | None = None) -> Any:
+    from krikbuzz.domain.ask.facts import BallFactRow, MatchSnapshot
+    from krikbuzz.domain.cricket.deliveries import DismissalKind, Wicket
+    from krikbuzz.domain.cricket.engine import apply_delivery, assign_bowler, start_match
+    from krikbuzz.domain.cricket.generation import make_cycle_setup
+    from krikbuzz.domain.cricket.state import MatchStatus
+
+    setup = make_cycle_setup(128, 2026)
+    st = start_match(setup).state
+    balls: list[BallFactRow] = []
+    seq = 0
+    plan = [(1, outcomes_i1)]
+    if outcomes_i2:
+        plan.append((2, outcomes_i2))
+    for target_inn, seq_items in plan:
+        for bowler_idx, out in seq_items:
+            if st.status is MatchStatus.COMPLETED or st.current_innings.number != target_inn:
+                break
+            inn = st.current_innings
+            if inn.current_bowler_id is None:
+                bw_id = setup.team(inn.bowling_team_id).bowler_ids[bowler_idx]
+                st = assign_bowler(st, bw_id)
+            if out.wicket is not None and out.wicket.kind in (
+                DismissalKind.CAUGHT,
+                DismissalKind.RUN_OUT,
+                DismissalKind.STUMPED,
+            ):
+                fld = setup.team(inn.bowling_team_id).keeper_id
+                out = out.with_wicket(Wicket(kind=out.wicket.kind, fielder_id=fld))
+            res = apply_delivery(st, out)
+            d = res.delivery
+            assert d is not None
+            seq += 1
+            balls.append(
+                BallFactRow(
+                    seq=seq,
+                    innings=d.innings,
+                    over_no=d.over_no,
+                    is_legal=d.is_legal,
+                    runs_bat=d.outcome.bat_runs,
+                    extra_type=d.outcome.extra.value,
+                    extra_runs=d.outcome.extra_runs,
+                    total_runs=d.total_runs,
+                    boundary=d.outcome.boundary,
+                    wicket_kind=d.outcome.wicket.kind.value if d.outcome.wicket else None,
+                    player_out_id=d.dismissed_id,
+                    batter_id=d.striker_id,
+                    non_striker_id=d.non_striker_id,
+                    bowler_id=d.bowler_id,
+                    score_runs=d.runs_after,
+                    score_wickets=d.wickets_after,
+                    label=d.label,
+                )
+            )
+            st = res.state
+    return MatchSnapshot(
+        match_id="demo",
+        cycle_no=128,
+        cycle_first_seq=1,
+        as_of_seq=seq,
+        last_ball_label=balls[-1].label if balls else None,
+        state=st,
+        balls=tuple(balls),
+    )
+
+
+def test_kb002_bowling_ties_match_evidence_and_never_repeat_outer_var() -> None:
+    from krikbuzz.domain.ask.intents import AskIntent, ParsedIntent
+    from krikbuzz.domain.cricket.deliveries import DeliveryOutcome, DismissalKind, Wicket
+
+    wkt = lambda: DeliveryOutcome.hit(0).with_wicket(Wicket(kind=DismissalKind.BOWLED))  # noqa: E731
+    dot = DeliveryOutcome.hit(0)
+    four = DeliveryOutcome.hit(4)
+
+    # 1. Zero wickets -> insufficient_data
+    snap_zero = _custom_snapshot([(0, dot)] * 6 + [(1, four)] * 6)
+    ans_zero = compute_answer(snap_zero, ParsedIntent(intent=AskIntent.TOP_WICKET_TAKER))
+    assert ans_zero.status == "insufficient_data"
+
+    # 2. Single leader
+    snap_single = _custom_snapshot([(0, wkt()), (0, dot), (0, dot), (0, dot), (0, dot), (0, dot)])
+    ans_single = compute_answer(snap_single, ParsedIntent(intent=AskIntent.TOP_WICKET_TAKER))
+    assert ans_single.status == "answered"
+    assert ans_single.evidence[0]["label"] in ans_single.answer
+
+    # 3. Two-way tie on wickets with DIFFERENT runs conceded + a third wicketless bowler (outer rb!)
+    # Over 1 (bw 0): 1/6; Over 2 (bw 1): 1/12; Over 3 (bw 2): 0/0 (last bowler in loop!)
+    snap_tie2 = _custom_snapshot(
+        [(0, wkt()), (0, four), (0, DeliveryOutcome.hit(2)), (0, dot), (0, dot), (0, dot)]
+        + [(1, wkt()), (1, four), (1, four), (1, four), (1, dot), (1, dot)]
+        + [(2, dot)] * 6
+    )
+    ans_top2 = compute_answer(snap_tie2, ParsedIntent(intent=AskIntent.TOP_WICKET_TAKER))
+    ev_names2 = [e["label"] for e in ans_top2.evidence]
+    assert len(ev_names2) == 2 and len(set(ev_names2)) == 2
+    assert ev_names2[0] in ans_top2.answer and ev_names2[1] in ans_top2.answer
+    assert f"{ev_names2[0]} and {ev_names2[0]}" not in ans_top2.answer
+    last_bw_name = snap_tie2.state.setup.player(
+        snap_tie2.state.setup.team(snap_tie2.state.innings[0].bowling_team_id).bowler_ids[2]
+    ).name
+    assert last_bw_name not in ans_top2.answer
+
+    # BEST_BOWLING picks lower runs conceded (bw 0: 1-6 beats bw 1: 1-12)
+    ans_bb_diff = compute_answer(snap_tie2, ParsedIntent(intent=AskIntent.BEST_BOWLING))
+    assert ans_bb_diff.evidence[0]["label"] == ev_names2[0]
+    assert ev_names2[0] in ans_bb_diff.answer and ev_names2[1] not in ans_bb_diff.answer
+
+    # 4. Two-way tie on BEST_BOWLING (identical wickets AND identical runs) + third bowler
+    snap_bb_tie = _custom_snapshot(
+        [(0, wkt()), (0, four), (0, dot), (0, dot), (0, dot), (0, dot)]
+        + [(1, wkt()), (1, four), (1, dot), (1, dot), (1, dot), (1, dot)]
+        + [(2, dot)] * 6
+    )
+    ans_bb_tie = compute_answer(snap_bb_tie, ParsedIntent(intent=AskIntent.BEST_BOWLING))
+    bb_ev = [e["label"] for e in ans_bb_tie.evidence]
+    assert len(bb_ev) == 2 and len(set(bb_ev)) == 2
+    assert bb_ev[0] in ans_bb_tie.answer and bb_ev[1] in ans_bb_tie.answer
+    assert f"{bb_ev[0]} and {bb_ev[0]}" not in ans_bb_tie.answer
+
+    # 5. Three-way tie on wickets + fourth wicketless bowler
+    snap_tie3 = _custom_snapshot(
+        [(0, wkt()), *[(0, dot)] * 5]
+        + [(1, wkt()), *[(1, dot)] * 5]
+        + [(2, wkt()), *[(2, dot)] * 5]
+        + [(3, dot)] * 6
+    )
+    ans_top3 = compute_answer(snap_tie3, ParsedIntent(intent=AskIntent.TOP_WICKET_TAKER))
+    ev_names3 = [e["label"] for e in ans_top3.evidence]
+    assert len(ev_names3) == 3 and len(set(ev_names3)) == 3
+    for name in ev_names3:
+        assert name in ans_top3.answer
+
+
+def test_kb004_and_kb003_last_over_and_hindi_hinglish_intents() -> None:
+    from krikbuzz.domain.ask.intents import AskIntent
+    from krikbuzz.domain.cricket.deliveries import DeliveryOutcome
+
+    dot = DeliveryOutcome.hit(0)
+    two = DeliveryOutcome.hit(2)
+    four = DeliveryOutcome.hit(4)
+
+    # No completed over yet (only 3 balls of over 1).
+    snap_inc = _custom_snapshot([(0, four), (0, two), (0, dot)])
+    ans_no_ov = compute_answer(
+        snap_inc,
+        parse_question_fallback("How many runs were scored in the last over?", snap_inc.state),
+    )
+    assert ans_no_ov.intent == AskIntent.LAST_OVER.value
+    assert ans_no_ov.status == "insufficient_data"
+
+    # Over 1 completed (12 runs), Over 2 in progress (4 runs after 2 balls).
+    snap_ov = _custom_snapshot(
+        [(0, four), (0, four), (0, four), (0, dot), (0, dot), (0, dot), (1, four), (1, dot)]
+    )
+    for q in (
+        "How many runs were scored in the last over?",
+        "How many runs came in the last over?",
+        "Runs scored in the last over",
+        "Last over runs",
+        "What happened in the previous over?",
+        "How many runs did they score in the previous over?",
+    ):
+        p = parse_question_fallback(q, snap_ov.state)
+        assert p.intent is AskIntent.LAST_OVER, f"Failed LAST_OVER for: {q} -> {p}"
+        ans = compute_answer(snap_ov, p)
+        assert ans.status == "answered" and "12" in ans.answer
+
+    # Current incomplete over remains distinct from last completed over.
+    p_cur = parse_question_fallback("How many runs in the current over?", snap_ov.state)
+    assert p_cur.intent is AskIntent.CURRENT_OVER
+    assert "4" in compute_answer(snap_ov, p_cur).answer
+
+    # Numbered over stays distinct.
+    p_num = parse_question_fallback("How many runs in over 1?", snap_ov.state)
+    assert p_num.intent is AskIntent.OVER_RUNS and p_num.over_no == 1
+
+    # Hindi / Hinglish deterministic intent normalization (KB-003).
+    expected_map = [
+        ("Sabse zyada run kisne banaye?", AskIntent.TOP_SCORER),
+        ("Sabse zyada wicket kisne liye?", AskIntent.TOP_WICKET_TAKER),
+        ("Abhi score kya hai?", AskIntent.CURRENT_SCORE),
+        ("Last over mein kitne run bane?", AskIntent.LAST_OVER),
+        ("Kitne run chahiye?", AskIntent.RUNS_REQUIRED),
+        ("Current run rate kya hai?", AskIntent.RUN_RATE_CURRENT),
+        ("सबसे ज्यादा रन किसने बनाए?", AskIntent.TOP_SCORER),
+        ("अभी स्कोर क्या है?", AskIntent.CURRENT_SCORE),
+        ("पिछले ओवर में कितने रन बने?", AskIntent.LAST_OVER),
+    ]
+    for q, expected_intent in expected_map:
+        parsed = parse_question_fallback(q, snap_ov.state)
+        assert parsed.intent is expected_intent, (
+            f"Expected {expected_intent} for {q!r}, got {parsed}"
+        )

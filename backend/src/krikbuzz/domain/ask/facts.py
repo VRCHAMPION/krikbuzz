@@ -930,7 +930,7 @@ def compute_answer(snap: MatchSnapshot, parsed: ParsedIntent) -> AskAnswer:
             # Validate consistency with domain helper when single innings
             if len(target_innings) == 1:
                 _ = best_bowling(target_innings[0])
-            b_names = [rb.name for r, _ in tied_bowl]
+            b_names = [r.name for r, _ in tied_bowl]
             r0 = tied_bowl[0][0]
             if len(tied_bowl) == 1:
                 ans = (
@@ -947,7 +947,7 @@ def compute_answer(snap: MatchSnapshot, parsed: ParsedIntent) -> AskAnswer:
             if max_w == 0:
                 return _insufficient(snap, inn, intent.value, "No wickets have fallen yet.")
             tied_bowl = [(rb, i_no) for rb, i_no in all_rows if rb.wickets == max_w]
-            b_names = [rb.name for r, _ in tied_bowl]
+            b_names = [r.name for r, _ in tied_bowl]
             if len(tied_bowl) == 1:
                 r0 = tied_bowl[0][0]
                 ans = (

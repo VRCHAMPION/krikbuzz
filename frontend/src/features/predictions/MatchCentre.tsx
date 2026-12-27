@@ -43,7 +43,13 @@ import type { InningsSummaryEvent } from '@/lib/api/intelligence';
 import { useAuth } from '@/lib/auth/useAuth';
 import type { Ball, LiveView } from '@/lib/live/liveState';
 import { useLiveMatch, type Connection } from '@/lib/live/useLiveMatch';
-import { clearOfflineMatchData, formatSavedTime } from '@/lib/offline/offlineStore';
+import {
+  clearOfflineMatchData,
+  formatSavedTime,
+  isOfflineSavingDisabled,
+  saveOfflineMatch,
+  setOfflineSavingDisabled,
+} from '@/lib/offline/offlineStore';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { PredictionHistoryPanel } from './PredictionHistoryPanel';
 import { PredictionPanel } from './PredictionPanel';
@@ -167,6 +173,9 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [offlineClearedMsg, setOfflineClearedMsg] = useState<string | null>(null);
+  const [offlineSavingDisabled, setOfflineSavingDisabledState] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? isOfflineSavingDisabled(matchId) : false,
+  );
 
   useEffect(() => {
     return () => {
@@ -308,8 +317,20 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
   }, [canShare, setActions]);
 
   const handleClearOffline = async () => {
+    setOfflineSavingDisabled(matchId, true);
+    setOfflineSavingDisabledState(true);
     await clearOfflineMatchData(matchId);
-    setOfflineClearedMsg('Saved offline match data removed.');
+    setOfflineClearedMsg('Saved offline match data removed. Offline saving is paused.');
+    setTimeout(() => setOfflineClearedMsg(null), 4000);
+  };
+
+  const handleResumeOffline = () => {
+    setOfflineSavingDisabled(matchId, false);
+    setOfflineSavingDisabledState(false);
+    if (view && effectiveConnection !== 'offline') {
+      void saveOfflineMatch(matchId, view);
+    }
+    setOfflineClearedMsg('Offline saving resumed for this match.');
     setTimeout(() => setOfflineClearedMsg(null), 3000);
   };
 
@@ -538,7 +559,7 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
 
       {/* Unified Desktop Primary Navigation Rail */}
       <nav aria-label="Match sections" className="mt-3.5 hidden border-b border-line lg:block">
-        <div role="tablist" aria-label="Match view" className="flex items-center gap-0.5">
+        <div role="tablist" aria-label="Match view" className="flex flex-wrap items-center gap-0.5">
           {DESKTOP_TABS.map((t, idx) => {
             const active = desktopTab === t.id && !isViewingHistory;
             return (
@@ -973,6 +994,8 @@ export function MatchCentre({ matchId = 'demo' }: { matchId?: string }) {
             onClose={() => setNotifOpen(false)}
             controller={notifications}
             onClearOffline={handleClearOffline}
+            offlineSavingDisabled={offlineSavingDisabled}
+            onResumeOffline={handleResumeOffline}
           />
         </Suspense>
       )}

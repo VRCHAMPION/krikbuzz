@@ -76,6 +76,11 @@ INTENT_SYSTEM_PROMPT = (
     "- If the user asks about an earlier/previous match or cycle, set cycle='previous' and "
     "intent='unsupported', unsupported_reason='earlier_cycle'. "
     "- Understand English, Hindi (Devanagari), and Hinglish paraphrases. "
+    "- 'last over' / 'previous over' / 'पिछले ओवर' / 'pichle over' means intent='last_over' "
+    "for the current match (NOT earlier_cycle). "
+    "Common Hinglish/Hindi: 'sabse zyada run(s)' -> top_scorer, "
+    "'sabse zyada wicket' -> top_wicket_taker, 'abhi score' -> current_score, "
+    "'kitne run chahiye' -> runs_required, 'current run rate' -> run_rate_current. "
     "- Extract premise_runs only when the user asserts a batter has scored N runs "
     "(e.g. 'Since Player X scored 80...'). "
     "- Never output extra keys."
@@ -373,6 +378,16 @@ class AskService:
                 max_retries=1,
             )
             parsed = validate_parsed_intent(resp.data)
+            # Recover deterministic match when the LLM erroneously rejects valid current-match
+            # phrasings (e.g. "runs scored in the last over", Hinglish) as off_topic/earlier_cycle.
+            if (
+                parsed.intent is AskIntent.UNSUPPORTED
+                and parsed.unsupported_reason in ("off_topic", "earlier_cycle")
+                and fallback_guess.intent is not AskIntent.UNSUPPORTED
+                and not self._has_explicit_unsupported_signal(question)
+            ):
+                self._intent_cache.set(intent_key, fallback_guess)
+                return fallback_guess, True, "template"
             self._intent_cache.set(intent_key, parsed)
             return parsed, False, "llm_intent_template"
         except (

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const DISMISS_KEY = 'krikbuzz:pwaInstallDismissedAt';
+const SW_RELOAD_GUARD_KEY = 'krikbuzz:swReloadedAt';
+const SW_RELOAD_GUARD_MS = 10_000;
 const DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface BeforeInstallPromptEvent extends Event {
@@ -45,20 +47,41 @@ function wasRecentlyDismissed(): boolean {
  * Registers `/sw.js` safely (no-op on unsupported browsers or non-production dev servers unless
  * overridden) and exposes waiting-worker updates without ever causing reload loops.
  */
-export function useServiceWorkerUpdate() {
+export function useServiceWorkerUpdate(options?: { forceEnable?: boolean }) {
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const hadControllerRef = useRef<boolean | null>(null);
+  const updateApprovedRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
-    if (!import.meta.env.PROD) return;
+    if (!import.meta.env.PROD && !options?.forceEnable) return;
+
+    // Capture whether this page already had a controller BEFORE registering `/sw.js`.
+    // Initial `clients.claim()` on a fresh visit must never force a reload.
+    if (hadControllerRef.current === null) {
+      hadControllerRef.current = Boolean(navigator.serviceWorker.controller);
+    }
 
     let disposed = false;
     let reloading = false;
-    let activeReg: ServiceWorkerRegistration | null = null;
     const onControllerChange = () => {
       if (reloading) return;
+      const approved = updateApprovedRef.current;
+      if (!approved && !hadControllerRef.current) return;
+      if (!approved) {
+        try {
+          const prevTs = Number(window.sessionStorage.getItem(SW_RELOAD_GUARD_KEY) ?? '0');
+          if (Number.isFinite(prevTs) && prevTs > 0 && Date.now() - prevTs < SW_RELOAD_GUARD_MS) {
+            return;
+          }
+          window.sessionStorage.setItem(SW_RELOAD_GUARD_KEY, String(Date.now()));
+        } catch {
+          /* ignore storage failures */
+        }
+      }
       reloading = true;
+      updateApprovedRef.current = false;
       window.location.reload();
     };
     navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
@@ -82,7 +105,6 @@ export function useServiceWorkerUpdate() {
       .register('/sw.js', { scope: '/' })
       .then((reg) => {
         if (disposed) return;
-        activeReg = reg;
         setRegistration(reg);
         watchInstalling(reg);
       })
@@ -93,12 +115,12 @@ export function useServiceWorkerUpdate() {
     return () => {
       disposed = true;
       navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-      void activeReg;
     };
-  }, []);
+  }, [options?.forceEnable]);
 
   const applyUpdate = useCallback(() => {
     if (registration?.waiting) {
+      updateApprovedRef.current = true;
       registration.waiting.postMessage({ type: 'SKIP_WAITING' });
     } else {
       window.location.reload();

@@ -258,3 +258,46 @@ async def test_push_http_api_ownership_and_no_private_key_exposure(live_database
                 headers={"X-Push-Device-Token": dev_tok},
             )
         ).status_code == 404
+
+
+def test_kb005_extract_events_formats_player_objects_and_bad_values_safely() -> None:
+    from unittest.mock import MagicMock
+
+    from krikbuzz.app.push.service import _extract_events
+
+    cases = [
+        ({"id": "p1", "name": "Dev Iyengar"}, "Dev Iyengar"),
+        ("Ruan Delport", "Ruan Delport"),
+        ({"id": "p2", "name": "Non Striker"}, "Non Striker"),
+        (None, "Batter"),
+        ("", "Batter"),
+        ("[object Object]", "Batter"),
+        ({"id": "missing-name"}, "Batter"),
+        ("{'id': 'p1', 'name': 'Dict'}", "Batter"),
+        (42, "Batter"),
+    ]
+    for raw_po, expected in cases:
+        ctx = MagicMock()
+        ctx.cycle_no = 128
+        ctx.innings = 1
+        ctx.over_no = 4
+        ctx.ball_in_over = 2
+        ctx.seq = 30010
+        ctx.state = None
+        ctx.innings_ended = False
+        ctx.cycle_completed = False
+        ctx.payload = {
+            "scoreAfter": {"runs": 66, "wickets": 3},
+            "battingTeamCode": "OUT",
+            "wicket": {"kind": "run_out", "playerOut": raw_po},
+        }
+        evts = _extract_events(ctx)
+        assert len(evts) == 1
+        _, ev_type, _, notif = evts[0]
+        assert ev_type == "wicket"
+        for field in (notif["title"], notif["body"]):
+            assert expected in field
+            assert "[object Object]" not in field
+            assert "undefined" not in field.lower()
+            assert "null" not in field.lower()
+            assert "{'id'" not in field

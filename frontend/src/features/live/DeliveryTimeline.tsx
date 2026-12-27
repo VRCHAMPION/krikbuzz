@@ -271,7 +271,11 @@ export function DeliveryTimeline({
                             type="button"
                             onClick={() => setSelectedSeq(isSelected ? null : ball.seq)}
                             aria-pressed={isSelected}
-                            aria-label={`Ball ${ball.label}: ${outcomeDescription(ball)}`}
+                            aria-label={
+                              ball.text === '•'
+                                ? `Dot ball (•), ball ${ball.label}`
+                                : `${ball.text}, ball ${ball.label}: ${outcomeDescription(ball)}`
+                            }
                             title={`Delivery ${ball.label}`}
                             className={`kb-ball-new grid h-8 place-items-center rounded-full border text-[11px] font-extrabold tabular-nums transition ${
                               isExtra ? 'min-w-9 px-1.5' : 'w-8'

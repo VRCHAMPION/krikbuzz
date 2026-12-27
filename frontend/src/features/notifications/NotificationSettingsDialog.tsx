@@ -76,11 +76,15 @@ export function NotificationSettingsDialog({
   onClose,
   controller,
   onClearOffline,
+  offlineSavingDisabled = false,
+  onResumeOffline,
 }: {
   open: boolean;
   onClose: () => void;
   controller: ReturnType<typeof useNotifications>;
   onClearOffline: () => Promise<void>;
+  offlineSavingDisabled?: boolean;
+  onResumeOffline?: () => void;
 }) {
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -280,7 +284,22 @@ export function NotificationSettingsDialog({
         )}
 
         <div className="mt-3 border-t border-line pt-3">
-          {confirmClear ? (
+          {offlineSavingDisabled ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line-strong bg-surface-2 px-3 py-2 text-xs">
+              <span className="font-semibold text-ink-2">
+                Offline saving is paused for this match.
+              </span>
+              {onResumeOffline && (
+                <button
+                  type="button"
+                  onClick={onResumeOffline}
+                  className="rounded-lg bg-accent px-2.5 py-1 font-bold text-accent-ink hover:brightness-105"
+                >
+                  Resume offline saving
+                </button>
+              )}
+            </div>
+          ) : confirmClear ? (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-xs">
               <span className="font-semibold text-bad">Remove saved match data?</span>
               <div className="flex shrink-0 gap-1.5">

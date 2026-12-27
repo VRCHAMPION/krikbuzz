@@ -514,3 +514,190 @@ def test_match_125_role_reversals_and_semantic_attribution() -> None:
             False,
             "reversed_player_role",
         )
+
+
+def test_p0_match_128_extras_attribution_and_priority_routing() -> None:
+    from krikbuzz.domain.commentary import build_deterministic_commentary, priority_reasons
+
+    # Exact Match 128 seq 30043 delivery 1.6: leg_bye=4, runsOffBat=0, boundary=4!
+    lb4_payload = _ball(
+        seq=30043,
+        label="1.6",
+        over=2,
+        runs_bat=0,
+        extra_type="leg_bye",
+        extra_runs=4,
+        boundary=4,
+        is_legal=True,
+        batter="Henry Fothergill",
+        bowler="Nate Ridley",
+        score_runs=14,
+        score_wickets=0,
+    )
+    lb4_payload["legalBallsInOver"] = 6
+    assert priority_reasons(lb4_payload) == ()
+    lb4_facts = build_commentary_input(lb4_payload)
+    assert validate_commentary("Fothergill hit a four against Ridley.", lb4_facts)[0] is False
+    assert (
+        validate_commentary("Fothergill hit a four off Ridley, leg-byes.", lb4_facts)[1]
+        == "extra_batter_credit"
+    )
+    det_lb4 = build_deterministic_commentary(lb4_facts)
+    assert "Fothergill" not in det_lb4
+    assert "leg-bye" in det_lb4.lower()
+    assert validate_commentary(det_lb4, lb4_facts) == (True, None)
+
+    # Bye 4, single/multiple leg-byes & byes, wides (1 and 5), pure no-ball, no-ball + bat runs.
+    extras_samples = [
+        _ball(
+            seq=1,
+            label="1.2",
+            runs_bat=0,
+            extra_type="bye",
+            extra_runs=4,
+            boundary=4,
+            score_runs=12,
+        ),
+        _ball(seq=2, label="1.3", runs_bat=0, extra_type="leg_bye", extra_runs=1, score_runs=13),
+        _ball(seq=3, label="1.4", runs_bat=0, extra_type="leg_bye", extra_runs=2, score_runs=15),
+        _ball(seq=4, label="1.5", runs_bat=0, extra_type="bye", extra_runs=2, score_runs=17),
+        _ball(
+            seq=5,
+            label="1.6 Wd",
+            runs_bat=0,
+            extra_type="wide",
+            extra_runs=1,
+            is_legal=False,
+            score_runs=18,
+        ),
+        _ball(
+            seq=6,
+            label="1.7 Wd",
+            runs_bat=0,
+            extra_type="wide",
+            extra_runs=5,
+            boundary=4,
+            is_legal=False,
+            score_runs=23,
+        ),
+        _ball(
+            seq=7,
+            label="1.8 Nb",
+            runs_bat=0,
+            extra_type="no_ball",
+            extra_runs=1,
+            is_legal=False,
+            score_runs=24,
+        ),
+        _ball(
+            seq=8,
+            label="1.9 Nb",
+            runs_bat=4,
+            extra_type="no_ball",
+            extra_runs=1,
+            boundary=4,
+            is_legal=False,
+            score_runs=29,
+        ),
+    ]
+    for p in extras_samples:
+        p["legalBallsInOver"] = 6
+        if not (p["extras"]["type"] == "wide" and p["extras"]["runs"] == 1):
+            assert priority_reasons(p) == ()
+        f = build_commentary_input(p)
+        line = build_deterministic_commentary(f)
+        assert validate_commentary(line, f) == (True, None), f"Rejected {line!r} for {p['extras']}"
+
+    # Batter credit on bye/pure no-ball rejected; omitting extra type rejected.
+    bye4_f = build_commentary_input(extras_samples[0])
+    assert validate_commentary("Joshi hit a four off Wetherby.", bye4_f)[1] == "extra_batter_credit"
+    assert (
+        validate_commentary("Bye four, Joshi hits a boundary.", bye4_f)[1] == "extra_batter_credit"
+    )
+    assert validate_commentary("Four runs off Wetherby.", bye4_f)[1] == "missing_extra_type"
+    nb0_f = build_commentary_input(extras_samples[6])
+    assert (
+        validate_commentary("No-ball, Joshi scores 1 off Wetherby.", nb0_f)[1]
+        == "no_ball_batter_credit"
+    )
+    assert validate_commentary("Joshi faces a dot ball.", nb0_f)[1] == "missing_extra_type"
+
+    # Legal bat boundaries still qualify for live AI priority!
+    legal_4 = _ball(runs_bat=4, boundary=4, score_runs=46)
+    assert "four" in priority_reasons(legal_4)
+    legal_6 = _ball(runs_bat=6, boundary=6, score_runs=48)
+    assert "six" in priority_reasons(legal_6)
+
+
+def test_deterministic_terminal_and_wicket_lines_include_extra_type() -> None:
+    from krikbuzz.domain.commentary import build_deterministic_commentary
+
+    cases = [
+        _ball(
+            seq=101,
+            label="19.6 Wd",
+            runs_bat=0,
+            extra_type="wide",
+            extra_runs=1,
+            is_legal=False,
+            innings=2,
+            score_runs=142,
+            score_wickets=3,
+            result={"text": "Cape Strikers won by 7 wickets (6 balls remaining)"},
+        ),
+        _ball(
+            seq=102,
+            label="17.5",
+            runs_bat=0,
+            extra_type="bye",
+            extra_runs=4,
+            boundary=4,
+            innings=2,
+            score_runs=155,
+            score_wickets=2,
+            result={"text": "Indus Monsoons won by 8 wickets (13 balls remaining)"},
+        ),
+        _ball(
+            seq=103,
+            label="16.5",
+            runs_bat=0,
+            extra_type="leg_bye",
+            extra_runs=1,
+            innings=2,
+            score_runs=133,
+            score_wickets=4,
+            result={"text": "Cape Strikers won by 2 runs"},
+        ),
+        _ball(
+            seq=104,
+            label="19.6 Nb",
+            runs_bat=0,
+            extra_type="no_ball",
+            extra_runs=1,
+            is_legal=False,
+            innings=1,
+            score_runs=160,
+            score_wickets=5,
+            innings_end="overs_completed",
+        ),
+        _ball(
+            seq=105,
+            label="12.2 Wd",
+            runs_bat=0,
+            extra_type="wide",
+            extra_runs=1,
+            is_legal=False,
+            wicket={
+                "kind": "stumped",
+                "playerOut": {"id": "mon-01", "name": "Aarav Joshi"},
+                "bowler": {"id": "tha-01", "name": "Sam Wetherby"},
+                "fielder": None,
+            },
+            score_runs=98,
+            score_wickets=4,
+        ),
+    ]
+    for payload in cases:
+        facts = build_commentary_input(payload)
+        line = build_deterministic_commentary(facts)
+        assert validate_commentary(line, facts) == (True, None), f"Rejected {line!r}"

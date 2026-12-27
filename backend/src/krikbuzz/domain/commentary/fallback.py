@@ -48,12 +48,22 @@ def priority_reasons(payload: dict[str, Any]) -> tuple[str, ...]:
     End-of-over covers maiden overs automatically.
     """
     reasons: list[str] = []
+    extras = payload.get("extras") or {}
+    extra_type = str(extras.get("type") or "none") if isinstance(extras, dict) else "none"
+    extra_runs = int(extras.get("runs") or 0) if isinstance(extras, dict) else 0
+    runs_bat = int(payload.get("runsOffBat") or 0)
+    unusual_extra = extra_type in ("bye", "leg_bye", "no_ball") or (
+        extra_type == "wide" and extra_runs > 1
+    )
+
     if payload.get("wicket") is not None:
         reasons.append("wicket")
     boundary = payload.get("boundary")
-    if boundary == 4:
+    # Only bat boundaries count as `four`/`six` priority events — leg-bye/bye/wide boundaries
+    # route to grounded deterministic templates unless accompanied by a wicket/end/result.
+    if boundary == 4 and extra_type == "none" and runs_bat == 4:
         reasons.append("four")
-    elif boundary == 6:
+    elif boundary == 6 and extra_type == "none" and runs_bat == 6:
         reasons.append("six")
     milestone = _batter_milestone_crossed(payload)
     if milestone is not None:
@@ -62,6 +72,10 @@ def priority_reasons(payload: dict[str, Any]) -> tuple[str, ...]:
         reasons.append("innings_end")
     if payload.get("result") is not None:
         reasons.append("match_result")
+    # Prefer deterministic templates for non-wicket/non-terminal unusual extras so LLMs never
+    # misattribute leg-byes, byes, wide boundaries, or no-balls to the batter's bat.
+    if unusual_extra and not any(r in reasons for r in ("wicket", "innings_end", "match_result")):
+        return ()
     is_legal = bool(payload.get("isLegal", True))
     if is_legal and payload.get("legalBallsInOver") == 6:
         reasons.append("end_of_over")
@@ -165,6 +179,14 @@ def _select_category(facts: dict[str, Any]) -> str:
     return "other"
 
 
+_EXTRA_PREFIXES: dict[str, str] = {
+    "wide": "On a wide",
+    "no_ball": "On a no-ball",
+    "bye": "On a bye",
+    "leg_bye": "On a leg-bye",
+}
+
+
 def build_deterministic_commentary(facts: dict[str, Any]) -> str:
     """Produce one concise, natural, strictly factual line from validated delivery facts."""
     seq = int(facts.get("seq") or 0)
@@ -218,6 +240,7 @@ def build_deterministic_commentary(facts: dict[str, Any]) -> str:
         cycle=cycle,
         innings=innings,
     )
+    extra_type = str(facts.get("extraType") or "none")
     rendered = pool[idx].format(
         batter=b_short,
         bowler=bw_short,
@@ -237,4 +260,19 @@ def build_deterministic_commentary(facts: dict[str, Any]) -> str:
         result=result_text,
         innings=innings,
     )
+    if (
+        category in ("match_end", "innings_end", "wicket_credited", "wicket_run_out")
+        and extra_type in _EXTRA_PREFIXES
+    ):
+        extra_token = _EXTRA_PREFIXES[extra_type]
+        low_rendered = rendered.lower()
+        has_extra = (
+            ("leg-bye" in low_rendered or "leg bye" in low_rendered)
+            if extra_type == "leg_bye"
+            else ("no-ball" in low_rendered or "no ball" in low_rendered)
+            if extra_type == "no_ball"
+            else (extra_type in low_rendered)
+        )
+        if not has_extra:
+            rendered = f"{extra_token}: {rendered}"
     return rendered[:160].rstrip() if len(rendered) > 160 else rendered

@@ -567,6 +567,7 @@ def validate_commentary(text: str, facts: dict[str, Any]) -> tuple[bool, str | N
 
     # Legal / extra consistency.
     extra_type = str(facts.get("extraType", "none"))
+    runs_off_bat = int(facts.get("runsOffBat", 0))
     if re.search(r"\bwide\b", low) and extra_type != "wide":
         return False, "wrong_extra"
     if re.search(r"\bno[\s-]ball\b", low) and extra_type != "no_ball":
@@ -581,12 +582,40 @@ def validate_commentary(text: str, facts: dict[str, Any]) -> tuple[bool, str | N
         return False, "wrong_legal"
     if extra_type == "wide" and re.search(r"\blegal delivery\b|\blegal ball\b", low):
         return False, "wrong_legal"
-    if extra_type == "wide":
-        batter_last = _last_name(str(facts.get("batter") or "")).lower()
-        if batter_last and re.search(
-            rf"\b{re.escape(batter_last)}\b\s+(scores|adds|hits|takes)", low
+    # Never credit the batter for runs scored entirely as extras (wide, bye, leg_bye, pure no-ball).
+    batter_last_ext = _last_name(str(facts.get("batter") or "")).lower()
+    if extra_type in ("wide", "bye", "leg_bye") and runs_off_bat == 0 and batter_last_ext:
+        bt_ext = re.escape(batter_last_ext)
+        extra_bat_re = (
+            rf"\b{bt_ext}\s+(?:scores?|scored|adds?|added|hits?|hit|strikes?|struck|"
+            r"takes?|took|collects?|collected|claims?|claimed|smashes?|smashed|"
+            r"blasts?|blasted|cracks?|cracked|finds?|found|gets?|got|"
+            r"picks?\s+up|picked\s+up|reaches?|reached)\b"
+        )
+        if (
+            re.search(extra_bat_re, low)
+            or re.search(rf"\b(?:four|six|boundary|runs?)\s+(?:for|to|by)\s+{bt_ext}\b", low)
+            or re.search(r"(?<!\bnot\s)\boff\s+the\s+bat\b", low)
         ):
-            return False, "wide_batter_credit"
+            return False, "wide_batter_credit" if extra_type == "wide" else "extra_batter_credit"
+    if extra_type == "no_ball" and runs_off_bat == 0 and batter_last_ext:
+        bt_ext = re.escape(batter_last_ext)
+        if re.search(
+            rf"\b{bt_ext}\s+(?:scores?|scored|hits?|hit|strikes?|struck|adds?|added|"
+            r"takes?|took|collects?|collected|smashes?|smashed|cracks?|cracked)\b",
+            low,
+        ) or re.search(r"(?<!\bnot\s)\boff\s+the\s+bat\b", low):
+            return False, "no_ball_batter_credit"
+    if extra_type == "leg_bye" and not re.search(r"\bleg[\s-]byes?\b", low):
+        return False, "missing_extra_type"
+    if extra_type == "bye" and not re.search(r"\bbyes?\b", low):
+        return False, "missing_extra_type"
+    if extra_type == "wide" and not re.search(r"\bwides?\b", low):
+        return False, "missing_extra_type"
+    if extra_type == "no_ball" and not re.search(
+        r"\b(?:no[\s-]balls?|illegal\s+(?:ball|delivery))\b", low
+    ):
+        return False, "missing_extra_type"
 
     # Single-run vs dot vs multi-run word checks for ordinary bat deliveries.
     total_runs = int(facts.get("totalRuns", 0))

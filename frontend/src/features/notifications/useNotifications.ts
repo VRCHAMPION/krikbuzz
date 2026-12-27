@@ -49,6 +49,30 @@ const DEFAULT_SETTINGS: NotificationSettings = {
   },
 };
 
+function cleanDisplayText(raw: string, fallback: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const low = trimmed.toLowerCase();
+  if (low === '[object object]' || low === 'undefined' || low === 'null' || low === 'none') {
+    return fallback;
+  }
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) return fallback;
+  return trimmed;
+}
+
+/**
+ * Safely extract a readable player name from structured player objects, strings, or legacy values.
+ * Never yields `[object Object]`, `undefined`, `null`, or serialized object text.
+ */
+export function formatNotificationPlayerName(raw: unknown, fallback = 'Batter'): string {
+  if (typeof raw === 'string') return cleanDisplayText(raw, fallback);
+  if (raw && typeof raw === 'object' && 'name' in raw) {
+    const name = (raw as { name?: unknown }).name;
+    if (typeof name === 'string') return cleanDisplayText(name, fallback);
+  }
+  return fallback;
+}
+
 function readSettings(): NotificationSettings {
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
@@ -351,15 +375,17 @@ export function useNotifications({
         tag: string;
       }> = [];
 
+      const safeTeam = cleanDisplayText(battingTeamName || '', 'Batting team');
       if (ball.wicket) {
-        const out = ball.wicket.playerOut || 'Batter';
-        const kind = (ball.wicket.kind || 'out').replace(/_/g, ' ');
+        const out = formatNotificationPlayerName(ball.wicket.playerOut, 'Batter');
+        const kindRaw = typeof ball.wicket.kind === 'string' ? ball.wicket.kind : 'out';
+        const kind = cleanDisplayText(kindRaw.replace(/_/g, ' '), 'out');
         candidates.push({
           eventKey: `${matchId}:${ball.cycle}:${ball.seq}:wicket`,
           eventType: 'wicket',
           enabled: cur.prefs.wickets,
           title: `Wicket! ${out} is out`,
-          body: `${out} (${kind}). ${battingTeamName} ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets}.`,
+          body: `${out} (${kind}). ${safeTeam} ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets}.`,
           tag: `kb-${ball.cycle}-${ball.seq}-wkt`,
         });
       }
@@ -369,7 +395,7 @@ export function useNotifications({
           eventType: 'innings_end',
           enabled: cur.prefs.inningsEnd,
           title: `Innings ${ball.innings} complete`,
-          body: `${battingTeamName} finished on ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets}.`,
+          body: `${safeTeam} finished on ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets}.`,
           tag: `kb-${ball.cycle}-inn${ball.innings}-end`,
         });
       }

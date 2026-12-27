@@ -54,7 +54,7 @@ export function BrandWordmark({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
           className={`font-display text-[19px] font-extrabold tracking-tight uppercase sm:text-[22px] ${wordClass}`}
         >
           Krikbuzz
-        </span>
+        </span>{' '}
         <span
           className={`hidden min-[440px]:inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-[0.1em] uppercase ${badgeClass}`}
         >

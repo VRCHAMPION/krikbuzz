@@ -747,9 +747,9 @@ export function ChaseAndPhasesCard({
       {chase && (
         <div className="rounded-xl border border-line bg-surface-2 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-bold tracking-wider text-accent uppercase">
+            <h2 className="text-xs font-bold tracking-wider text-accent uppercase">
               Chase Intelligence
-            </h3>
+            </h2>
             {chase.status === 'in_progress' && chase.requiredRunRate !== null && (
               <span className="text-xs font-bold text-ink tabular-nums">
                 RRR {chase.requiredRunRate.toFixed(2)}
@@ -774,9 +774,9 @@ export function ChaseAndPhasesCard({
 
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-bold tracking-wider text-muted uppercase">
+          <h2 className="text-xs font-bold tracking-wider text-muted uppercase">
             Innings Phases (Innings {data.innings})
-          </h3>
+          </h2>
           <div className="flex items-center gap-2 text-[11px] font-medium tabular-nums">
             <span
               className={
